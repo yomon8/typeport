@@ -1,0 +1,103 @@
+# typeport
+
+[English](README.md) · [設計](docs/architecture.md) · [セキュリティ](docs/security.md) · [実機テスト](docs/manual-testing.md)
+
+スマホで話して文章を確認し、送信ボタンを押すと、Windows の手前にあるアプリに貼り付け操作を送れます。Claude Code、Codex、VS Code、ChatGPT などへの文章入力を想定しています。音声認識は Gboard などの IME が担当し、typeport に送るのは送信時のテキストだけです。
+
+**Windows 11 amd64 用の単一 exe** で動作します。インストール、管理者権限、Go、Node.js は不要です。PC 単体でも利用できます。スマホからは自宅 Wi-Fi の LAN に直接接続する方法と、Tailscale Serve を使う方法を選べます。
+
+## 使い始める
+
+[Releases](https://github.com/yomon8/typeport/releases) に公開された Windows 用 exe とチェックサムを入手します。公開前は下記の手順でビルドできます。PowerShell の `Get-FileHash .\typeport_*_windows_amd64.exe` で SHA-256 を照合し、ファイル名を `typeport.exe` に変更します。
+
+### 自宅 Wi-Fi から直接接続する
+
+PC とスマホを信頼できる同じホームネットワークに接続します。PC は有線 LAN でも構いません。Tailscale は不要です。Windows の一般ユーザーの PowerShell で起動します。
+
+```powershell
+.\typeport.exe --lan
+```
+
+1. `--lan` は `--host 0.0.0.0` と同じく、全 IPv4 インターフェースで待ち受けます。スマホでは起動時に `LAN` と表示された URL のうち、スマホと同じサブネットにある PC のアドレスを選びます。`0.0.0.0` は待ち受け用です。
+2. 選んだ HTTPS URL（例 `https://192.168.1.20:3847/`）をスマホの Chrome で開きます。自己署名証明書を使うため、ブラウザが警告する場合があります。ブラウザの証明書情報で SHA-256 指紋を PC の表示と照合してください。照合できない場合や一致しない場合はコードや本文を入力せず、下記の Tailscale Serve を使ってください。
+3. PC に表示された 6 桁のコードを入力し、「Connect」を押します。次回も同じ URL なら登録が維持されます。すでに別の URL で登録済みの場合や PC の IP が変わった場合は、起動時に `--pair` を追加して再登録します。登録成功時に旧 URL の認証は失効します。
+
+VPN や仮想ネットワークにもプライベート IP がある場合、そのネットワークからも接続できます。アドレスの追加や変更後は再起動してください。CLI とスマホ画面の表示は英語です。日本語の入力・転送も可能です。
+
+接続できない場合は、ゲスト Wi-Fi や端末間通信の制限を確認してください。[Windows ファイアウォール](https://support.microsoft.com/en-us/windows/security/firewall/risks-of-allowing-apps-through-windows-firewall)での許可が必要な場合は、信頼するプライベートネットワークに限り typeport.exe を許可してください。ルーターのポート転送は不要です。使い終えたら Ctrl+C で停止します。
+
+スマホで接続先 URL を読み取るには、起動時に `--qr` を追加します。
+
+```powershell
+.\typeport.exe --lan --qr
+```
+
+LAN の URL ごとに QR コードが表示されます。スマホと同じサブネットのものを読み取ってください。QR コードに含まれるのは HTTPS URL だけです。証明書の指紋確認と 6 桁のペアリングコード入力は通常どおり行います。表示が折り返される場合はターミナルの幅を広げて再起動するか、表示された URL を直接開いてください。localhost 専用の起動では QR コードを表示しません。
+
+### Tailscale Serve から接続する
+
+1. PC とスマホを同じ tailnet に接続し、アクセス権を必要な端末に限定します。PC の一般ユーザーの PowerShell で、既存の HTTPS ルートと競合しないことを確認してから実行します。
+
+   ```powershell
+   tailscale serve status
+   tailscale serve --bg 3847
+   ```
+
+2. HTTPS の有効化を求められたら案内に従います。次の URL は [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) が表示した実際の HTTPS 接続先に置き換えてください。専用のホスト名とルートを使い、Funnel で公開しないでください。
+
+   ```powershell
+   .\typeport.exe --origin https://my-pc.example.ts.net --qr
+   ```
+
+3. QR コードを読み取るか、Android Chrome で同じ URL を開き、PC に表示された 6 桁のコードを入力して「Connect」を押します。コードは 5 分間、試行 5 回まで、成功 1 回限りです。ブラウザは認証 Cookie を最長 1 年保持します。次回も同じ `--origin` で起動してください。
+
+### 文章を送る
+
+PC で空のメモ帳を開き、入力欄をクリックします。スマホで PC 名とアプリ名を確認し、テキスト欄をタップして Gboard のマイクから話します。変換を確定し、内容を確認して「Send」を押します。次の送信前に PC で結果を確認してください。
+
+「Copy only」は PC のクリップボードを更新します。「Clear」はスマホの下書きを消します。Ctrl+C で typeport を停止できます。Serve のバックグラウンド設定は残ります。専用に作成した既定の HTTPS ルートを終了する場合は `tailscale serve --bg 3847 off` を実行し、`tailscale serve status` で確認します。
+
+## 起動オプションと端末の管理
+
+```powershell
+.\typeport.exe
+.\typeport.exe --host 127.0.0.1 --port 3847
+.\typeport.exe --origin https://my-pc.example.ts.net --pair
+.\typeport.exe --revoke
+.\typeport.exe --help
+.\typeport.exe --version
+```
+
+- 引数なしでは PC 自身から http://127.0.0.1:3847/ に接続できます。自宅 LAN では毎回 `--lan`、Tailscale Serve では毎回 `--origin` を指定します。併用はできません。プロキシは Host を保持してください。特定のプライベート IP だけで待ち受けるには `.\typeport.exe --lan --host 192.168.1.20` のように指定します。
+- 登録は 1 台です。期限切れ、ロック、端末や URL の変更時は、いったん停止し `--pair` を付けて起動します。新しい認証が成功すると旧端末は失効します。紛失時は停止後にまず `--revoke` を実行してください。認証用ダイジェスト `%APPDATA%\typeport\windows.device` を削除して終了し、次回起動時にコードを発行します。
+- Windows 版のモードは既定の `--mode windows` のみです。Mock 版は開発専用の別ファイルです。画面が 403 になる場合は、URL、ポート、プロキシが渡す Host を確認してください。
+
+## 安全上の注意と制約
+
+**「Send」「Copy only」はどちらも PC のクリップボードを上書きし、復元しません。** Windows の履歴や同期から除外する指定を行いますが、他のアプリが内容を読み取る可能性があります。typeport は入力本文をログや履歴に保存しません。音声入力時の通信は IME の設定に依存します。
+
+「Send」は Unicode テキストを設定し Ctrl+V を送ります。Enter は送りません。操作を送信できても実際の貼り付け完了は確認できません。管理者権限のアプリやキー割り当てによっては失敗します。下書き中に送信先が変わった場合は、PC を確認してから新しい送信先を承認してください。同じウィンドウ内の移動や最終確認直後の切り替えは検知しきれません。失敗時もクリップボードが変わっている場合があります。再送前に PC を確認してください。
+
+上限は UTF-8 で 16 KiB です。複数行の自動貼り付けはメモ帳と Notepad++ に限定しています。Windows Terminal、VS Code、Chrome、不明なアプリなどには「Copy only」を使えます。シェルでは 1 行でも内容に注意してください。[設計上の制約](docs/security.md)と[Windows・Galaxy 実機テスト手順](docs/manual-testing.md)も参照してください。
+
+## 開発
+
+Linux の Dev Container、または Go 1.27.5、Node.js 24、npm、Make を用意します。コンテナは 3847 と 5173 を転送します。
+
+```sh
+make setup
+make dev                       # Mock API と Vite を起動。http://127.0.0.1:5173
+make build                     # Linux は Mock、Windows はネイティブ版
+make build-windows             # Linux から dist/typeport.exe を生成
+make test
+make lint
+(cd web && npx playwright install --with-deps chromium --only-shell)
+make test-e2e
+make dist VERSION=v0.1.0       # バージョン付き exe と SHA-256
+```
+
+再ビルド前に Ctrl+C で開発サーバーを停止します。Linux で埋め込み UI を確認する場合は `dist/typeport-mock --mode mock --pair` を使います。Mock は本文を破棄します。PR 時に Linux と Windows で検証し、`v0.1.0` などのタグ作成時は検証後に Windows amd64 版とチェックサムをリリースします。
+
+## ライセンス
+
+[MIT](LICENSE)。開発構成は [Markport](https://github.com/yomon8/markport) を参考にしています。[ライセンス表記](web/public/licenses.txt)はバイナリ内の /licenses.txt にも収録しています。

@@ -1,0 +1,33 @@
+# Windows 11 and Galaxy manual checks
+
+The previous build was confirmed to work between Windows and Android. The checklist below covers the current build. Record each result separately, including the date, executable version and SHA-256, Windows build, target app, phone model, Chrome and Gboard versions. Never record the pairing code or text. Mock results, cross-compilation and CI clipboard checks are separate from physical device testing.
+
+## Setup
+
+- Save your work and back up any clipboard content you need. Test in blank documents using disposable text. In a shell, use harmless text and clear it without executing it.
+- Start the Windows amd64 executable as a standard user. Check that the console shows the windows mode.
+- Follow the [README](../README.md) to pair the phone over home Wi-Fi or a dedicated Tailscale Serve route. Open the URL in a private tab and verify that the app name is hidden and input is unavailable.
+
+## Checklist
+
+| Result | Area | Steps and expected behavior |
+| --- | --- | --- |
+| Pending | Home Wi-Fi | Connect the PC and phone to the same subnet. Start with `--lan` without Tailscale Serve. Confirm `0.0.0.0` with `Get-NetTCPConnection -LocalPort 3847 -State Listen`. Choose the LAN URL on the phone's subnet. Compare the certificate SHA-256 fingerprint in Chrome with the PC display. Stop if you cannot verify it. Test pairing, sending and restarting with the same URL. |
+| Pending | QR codes | Start with `--lan --qr` and then test `--origin` with `--qr` separately. Scan with the Galaxy camera in both light and dark Windows Terminal themes. Confirm that each decoded URL matches the printed HTTPS address, includes no credentials and still requires normal pairing on a new device. |
+| Pending | LAN boundary | Verify that a device on another subnet cannot connect and that the default startup prevents LAN access. |
+| Pending | English UI and pairing | Set the phone language to Japanese. Check that all typeport messages on the PC and phone are in English. Enter an incomplete code and check the English error. Pair using all six digits, including any leading zeros. |
+| Pending | Notepad | Send a single line containing Japanese text, English and emoji. Verify one insertion at the caret without a trailing Enter or any manual paste action. |
+| Pending | Unicode and line breaks | Send several lines of Japanese and English, combining marks, emoji, Markdown and tab-indented code to Notepad. Check for corruption, extra lines and truncation. The previous clipboard contents should remain replaced. |
+| Pending | Size limit | Send 16,384 ASCII characters or 4,096 copies of one four-byte emoji. Check the last character. Adding one more should disable both actions. |
+| Pending | VS Code | Send a single line to an empty editor. For multiple lines, check that Send is disabled and Copy only works. Repeat in the integrated terminal. |
+| Pending | Windows Terminal | Send a harmless line. With Ctrl+V bound to paste, text should appear without executing. A trailing newline or multiple lines should disable Send and keep Copy only available, leaving the prompt unchanged. |
+| Pending | Chrome | Send a line to a blank text field. Verify the multiline restriction. Changes between tabs or controls in one window can go undetected. |
+| Pending | Focus change | Begin a draft with Notepad active. Switch to a different window and verify that Send requires confirmation. Try sending just as focus changes. Check for rejection and draft retention. Record which window received input if there was a race. |
+| Pending | Privilege difference | Focus a blank test editor at a higher integrity level. Typeport should never claim confirmed delivery or request elevation. |
+| Pending | Clipboard contention | Hold the clipboard open with a separate test tool. Verify a busy error, no stale paste and draft retention. Release it and retry. Check rejection while holding a modifier key. |
+| Pending | History and sync | If Windows history is enabled, check Win+V for unintended retention. Record third-party clipboard manager behavior separately. |
+| Pending | Galaxy and Gboard | Dictate in portrait mode, edit the result and finish composition. Verify that composition and the return key never send text. Check button visibility with the keyboard open, focus after sending, repeated taps and both color schemes. |
+| Pending | Connection loss | Disconnect while drafting. Check that the draft survives and reconnection does not trigger a send. Inspect the PC before retrying an uncertain request. |
+| Pending | Authentication and shutdown | Stop with Ctrl+C and restart. Verify the saved pairing. Pair a different browser and check that the first loses access. Stop and run `--revoke`, then verify that pairing is required on the next start. |
+
+Clear the test clipboard contents and remove any dedicated test Serve route. Verify the resulting configuration.

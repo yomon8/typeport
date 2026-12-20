@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>typeport</title>
+  <link rel="icon" href="/src/mark.svg">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand"><img src="/src/mark.svg" width="34" height="34" alt="">typeport</div>
+      <span id="mock" hidden>MOCK</span>
+      <span id="status" role="status">Connecting…</span>
+    </header>
+    <section id="pair" hidden>
+      <div class="panel pairing">
+        <svg class="devices" aria-hidden="true" viewBox="0 0 300 112" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+          <g transform="rotate(-8 62 55)">
+            <rect x="39" y="13" width="49" height="86" rx="9" class="surface"/>
+            <path d="M58 21h10M58 91h10"/>
+            <path class="blue" stroke-width="4" d="M51 53v6m6-12v18m7-25v32m7-26v20m6-14v8"/>
+          </g>
+          <path class="blue" stroke-dasharray="1 9" d="M107 55h42"/>
+          <path class="blue" d="m145 48 7 7-7 7"/>
+          <path class="surface" d="M172 83V29q0-6 6-6h76q6 0 6 6v54z"/>
+          <path class="surface" d="M161 83h110l-5 7q-1 2-6 2h-88q-5 0-6-2z"/>
+          <path class="blue" d="M187 40h50m-50 10h58m-58 10h29m6-5v10"/>
+          <path class="blue" stroke-width="2" d="M102 14v12m-6-6h12m149 82h8m-4-4v8"/>
+        </svg>
+        <h1>Pair with your PC</h1>
+        <p>Enter the 6-digit code shown in typeport on your PC.</p>
+        <form id="pair-form" autocomplete="off" novalidate>
+          <label for="code">Pairing code</label>
+          <input id="code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-describedby="pair-error" required autocomplete="off">
+          <button class="primary" id="connect">Connect<svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        </form>
+        <p id="pair-error" role="alert"></p>
+      </div>
+      <p class="note">Codes expire after 5 minutes.<br>For a new code, restart typeport with <code>--pair</code>.</p>
+    </section>
+    <section id="writer" hidden>
+      <div id="destination">
+        <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>
+        <div class="names"><span id="pc"></span><h1 id="app">Checking active app…</h1></div>
+        <button class="small" id="accept" hidden>Confirm target</button>
+      </div>
+      <div class="panel editor">
+        <div class="toolbar">
+          <label for="text">Text</label>
+          <button id="clear"><svg viewBox="0 0 24 24"><path d="M4 6h16m-11 0V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7"/></svg>Clear</button>
+        </div>
+        <textarea id="text" autocomplete="off" spellcheck="false" rows="5" aria-describedby="feedback" placeholder="Type here or use the microphone on your keyboard."></textarea>
+        <span id="count"></span>
+      </div>
+      <div id="feedback" role="status" aria-live="polite"></div>
+      <div class="actions">
+        <button id="copy"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="1.5"/><path d="M8 4H5q-1 0-1 2v14q0 2 2 2h12q2 0 2-2V6q0-2-2-2h-2M9 12h6m-6 4h4"/></svg>Copy only</button>
+        <button class="primary" id="send"><svg viewBox="0 0 24 24"><path d="m21 3-7 18-4-8-8-4zM10 13 21 3"/></svg>Send</button>
+      </div>
+    </section>
+    <noscript>Enable JavaScript to use typeport.</noscript>
+  </main>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+# Repository guidelines
+
+Typeport sends reviewed phone text to a foreground Windows input. Keep speech recognition in the phone IME. Preserve local operation, privacy, explicit user actions and one portable, unprivileged, CGO-free executable.
+
+## Boundaries
+
+- Keep cmd/typeport thin. internal/cli owns configuration and lifetime. internal/server owns HTTP, internal/auth owns pairing, internal/input owns serialization and policy. internal/platform is the only home for OS input. internal/web embeds Vite output from web/src.
+- Prefer Go standard library and vanilla strict TypeScript. Use x/sys/windows in build-constrained Windows files. Justify new dependencies and review their licenses. No CDNs, remote fonts, telemetry or runtime downloads.
+- Keep mock input behind a build tag with a distinct mode, storage and artifact. Never fall back to mock on native failure. Only package windows/amd64.
+- Use English throughout the repository, CLI and mobile UI, including errors on localized devices. README.ja.md is the sole documentation exception. Preserve multilingual text input and Unicode tests.
+- Keep origin, authentication, size, replay and target checks server-side. Never expose command execution, configurable key injection or automatic Enter. Never log text, codes or tokens, persist drafts or expose window titles. Show a one-time code only to the local operator. Report clipboard writes and key dispatch precisely. Read docs/security.md before changing any write path.
+
+## Development
+
+Use Go 1.27, Node 24 and npm. Run make setup, make dev for the mock, make build for a local build, make build-windows for the native exe and make dist VERSION=vX.Y.Z for checksummed artifacts. Install Chromium with cd web && npx playwright install --with-deps chromium. Keep generated dist directories out of git. Use gofmt, two-space TypeScript, single quotes and semicolons. Use Conventional Commits.
+
+## Definition of done
+
+Add regression tests beside Go code, in web/tests or web/e2e. Run make test, make lint, make test-e2e and make dist. Verify checksums and build flags. Check phone widths and both color schemes after UI changes. Document behavior and security changes in both READMEs. Report actual results and pending physical checks from docs/manual-testing.md separately. A mock success never proves delivery to Windows.
