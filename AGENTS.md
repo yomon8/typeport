@@ -5,7 +5,7 @@ Typeport sends reviewed phone text to a foreground Windows input. Keep speech re
 ## Boundaries
 
 - Keep cmd/typeport thin. internal/cli owns configuration and lifetime. internal/server owns HTTP, internal/auth owns pairing, internal/input owns serialization and policy. internal/platform is the only home for OS input. internal/web embeds Vite output from web/src.
-- Prefer Go standard library and vanilla strict TypeScript. Use x/sys/windows in build-constrained Windows files. Justify new dependencies and review their licenses. No CDNs, remote fonts, telemetry or runtime downloads.
+- Prefer Go standard library and vanilla strict TypeScript. Use x/sys/windows in build-constrained Windows files. Justify new dependencies and review their licenses. No CDNs, remote fonts, telemetry or background downloads. Only a standalone local `--update` may contact GitHub for releases. Keep update code in internal/update and out of the HTTP API.
 - Keep mock input behind a build tag with a distinct mode, storage and artifact. Never fall back to mock on native failure. Only package windows/amd64.
 - Use English throughout the repository, CLI and mobile UI, including errors on localized devices. README.ja.md is the sole documentation exception. Preserve multilingual text input and Unicode tests.
 - Keep origin, authentication, size, replay and target checks server-side. Never expose command execution, configurable key injection or automatic Enter. Never log text, codes or tokens, persist drafts or expose window titles. Show a one-time code only to the local operator. Report clipboard writes and key dispatch precisely. Read docs/security.md before changing any write path.
@@ -13,6 +13,10 @@ Typeport sends reviewed phone text to a foreground Windows input. Keep speech re
 ## Development
 
 Use Go 1.27, Node 24 and npm. Run make setup, make dev for the mock, make build for a local build, make build-windows for the native exe and make dist VERSION=vX.Y.Z for checksummed artifacts. Install Chromium with cd web && npx playwright install --with-deps chromium. Keep generated dist directories out of git. Use gofmt, two-space TypeScript, single quotes and semicolons. Use Conventional Commits.
+
+## Releases
+
+For a request to release committed main, follow [typeport-release-head](.agents/skills/typeport-release-head/SKILL.md). The tag, embedded version, asset names and updater checks must agree. Publish one Windows amd64 exe and its SHA-256 manifest. Preserve the explicit update gate, stable version checks, GitHub asset digests and rollback path.
 
 ## Definition of done
 

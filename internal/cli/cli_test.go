@@ -46,6 +46,8 @@ func TestEnglishCLI(t *testing.T) {
 	}{
 		{[]string{"--help"}, "listen on all IPv4 interfaces (0.0.0.0)", 0},
 		{[]string{"--unknown"}, "Invalid option or value.", 2},
+		{[]string{"--update=false"}, "Invalid option or value.", 2},
+		{[]string{"--help"}, "typeport --update", 0},
 		{[]string{"--port", "\u2603"}, "Invalid option or value.", 2},
 	} {
 		var b bytes.Buffer
@@ -62,4 +64,21 @@ func ascii(s string) bool {
 		}
 	}
 	return true
+}
+
+func TestStandaloneUpdate(t *testing.T) {
+	for _, args := range [][]string{
+		{"--update", "--revoke"}, {"--lan", "--update"}, {"--update", "--version"},
+		{"--update", "some-file"}, {"--update", "--update"}, {"--update", "--pair"},
+	} {
+		var b bytes.Buffer
+		if status := Main(args, &b, &b); status != 2 || !strings.Contains(b.String(), "--update alone") {
+			t.Fatalf("%v: status %d, %q", args, status, b.String())
+		}
+	}
+	var b bytes.Buffer
+	status := Main([]string{"--update"}, &b, &b)
+	if status == 0 || !ascii(b.String()) || !(strings.Contains(b.String(), "Windows amd64 build") || strings.Contains(b.String(), "stable Typeport release")) {
+		t.Fatalf("development build: %d, %q", status, b.String())
+	}
 }

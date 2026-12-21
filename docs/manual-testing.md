@@ -12,6 +12,8 @@ The previous build was confirmed to work between Windows and Android. The checkl
 
 | Result | Area | Steps and expected behavior |
 | --- | --- | --- |
+| Pending | Stable update | When two stable releases are available, stop Typeport and run the older release from a writable folder with spaces. Run `--update` alone, compare the resulting file hash and `--version` with the latest release, then repeat and confirm no replacement. Restart with the same LAN URL and confirm the original pairing and fingerprint. |
+| Pending | Update failures | Try `--lan --update`, an offline update and a non-writable folder. Verify nonzero exits, no listener and unchanged executable and pairing. Check recovery instructions if an old exe remains locked. |
 | Pending | Home Wi-Fi | Connect the PC and phone to the same subnet. Start with `--lan` without Tailscale Serve. Confirm `0.0.0.0` with `Get-NetTCPConnection -LocalPort 3847 -State Listen`. Choose the LAN URL on the phone's subnet. Compare the certificate SHA-256 fingerprint in Chrome with the PC display. Stop if you cannot verify it. Test pairing, sending and restarting with the same URL. |
 | Pending | QR codes | Start with `--lan --qr` and then test `--origin` with `--qr` separately. Scan with the Galaxy camera in both light and dark Windows Terminal themes. Confirm that each decoded URL matches the printed HTTPS address, includes no credentials and still requires normal pairing on a new device. |
 | Pending | LAN boundary | Verify that a device on another subnet cannot connect and that the default startup prevents LAN access. |

@@ -23,6 +23,7 @@ import (
 	"github.com/yomon8/typeport/internal/input"
 	"github.com/yomon8/typeport/internal/platform"
 	"github.com/yomon8/typeport/internal/server"
+	"github.com/yomon8/typeport/internal/update"
 )
 
 var Version = "dev"
@@ -73,7 +74,7 @@ func Main(args []string, out, stderr io.Writer) int {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {
 		fs.SetOutput(stderr)
-		fmt.Fprintln(stderr, "Usage: typeport [options]")
+		fmt.Fprintln(stderr, "Usage: typeport [options]\n       typeport --update")
 		fs.PrintDefaults()
 	}
 	host := fs.String("host", "", "IPv4 address (default 127.0.0.1, use 0.0.0.0 for LAN HTTPS)")
@@ -81,6 +82,14 @@ func Main(args []string, out, stderr io.Writer) int {
 	port := fs.Int("port", 3847, "listening port")
 	public := fs.String("origin", "", "exact HTTPS origin of the reverse proxy")
 	qr := fs.Bool("qr", false, "show a QR code for each phone URL with --lan or --origin")
+	var selfUpdate bool
+	fs.BoolFunc("update", "install the latest stable Windows release and exit (use alone)", func(value string) error {
+		if value != "true" {
+			return errors.New("Use --update without a value.")
+		}
+		selfUpdate = true
+		return nil
+	})
 	version := fs.Bool("version", false, "print version and exit")
 	pair := fs.Bool("pair", false, "open a new five-minute pairing window")
 	revoke := fs.Bool("revoke", false, "forget the paired device and exit")
@@ -91,6 +100,29 @@ func Main(args []string, out, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stderr, "Invalid option or value. See --help.")
 		return 2
+	}
+	if selfUpdate {
+		if len(args) != 1 || platform.Mode != "windows" {
+			fmt.Fprintln(stderr, "Use --update alone with the native Windows amd64 build.")
+			return 2
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		fmt.Fprintln(out, "Checking GitHub for a newer stable Typeport release...")
+		result, err := update.Run(ctx, Version)
+		if err != nil {
+			fmt.Fprintln(stderr, "Update failed.", err)
+			return 1
+		}
+		if result.Updated {
+			fmt.Fprintf(out, "Updated Typeport from %s to %s. Restart Typeport to use it.\n", result.Current, result.Latest)
+			if result.Backup != "" {
+				fmt.Fprintf(out, "After all previous instances exit, you can remove %s.\n", result.Backup)
+			}
+		} else {
+			fmt.Fprintf(out, "No newer stable version available. Installed %s, latest %s.\n", result.Current, result.Latest)
+		}
+		return 0
 	}
 	if *version {
 		fmt.Fprintln(out, Version)

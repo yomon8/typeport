@@ -1,0 +1,4 @@
+interface:
+  display_name: "Release Typeport HEAD"
+  short_description: "Version and publish the latest committed Typeport revision"
+  default_prompt: "Use $typeport-release-head to release the latest committed Typeport revision."

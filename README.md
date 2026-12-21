@@ -72,6 +72,19 @@ Ctrl+C stops Typeport. Background Serve persists independently. When finished, r
 - Stop before changing access. Restart with `--pair` to replace a device, switch origins, recover from an expired code or clear a lockout. The previous device works until successful replacement. Use `--revoke` first for a lost phone. That command removes the digest at `%APPDATA%\typeport\windows.device` and exits. Next start offers pairing.
 - The Windows build only supports `--mode windows` (default). Mock is a separate development binary. A 403 on the page usually indicates a Host or origin mismatch.
 
+## Updating
+
+Stop Typeport with Ctrl+C. From a user-writable folder, run the update command on its own, then check the version and restart with your usual options.
+
+```powershell
+.\typeport.exe --update
+.\typeport.exe --version
+```
+
+Only this command checks GitHub. It installs a newer stable Windows amd64 release at the same path after checking SHA-256 and the embedded version. Pairing and LAN certificates stay in place. If Windows keeps the old exe open, the CLI prints its backup path. Remove it after all old instances exit and the new version works.
+
+For an older build without this option, a development build or a prerelease, install a stable release manually using [Quick start](#quick-start). See [update trust and recovery](docs/security.md#explicit-software-updates).
+
 ## Safety and limits
 
 **Both buttons overwrite the PC clipboard without restoration.** Typeport asks Windows to exclude this content from history and sync. Other software can still read it. Typeport never stores input history or logs text. Your IME may send speech to its provider.
@@ -97,6 +110,8 @@ make dist VERSION=v0.1.0       # versioned exe + SHA-256
 ```
 
 Stop the dev servers with Ctrl+C before rebuilding. To exercise embedded assets on Linux, use `dist/typeport-mock --mode mock --pair`. Mock discards text. PR checks run on Linux and Windows. Version tags such as `v0.1.0` run verification before publishing only Windows amd64 and its checksums.
+
+For maintainers, the [Typeport release skill](.agents/skills/typeport-release-head/SKILL.md) selects a version for committed main, checks the build and verifies publication. The workflow runs the packaged exe on Windows before publishing. Tags such as `v0.2.0-rc.1` produce prereleases outside the stable update channel.
 
 ## License
 
