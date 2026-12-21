@@ -222,7 +222,9 @@ async fn listen(
     } else {
         println!("Device registered. Restart with serve --pair to replace it.")
     }
+    let (shutdown, stopping) = tokio::sync::watch::channel(());
     let state = State {
+        stopping,
         device: Arc::new(Mutex::new(device)),
         input: input::start(),
         pc: hostname::get()
@@ -250,6 +252,7 @@ async fn listen(
         }
     }
     drop(listener);
+    drop(shutdown);
     let _ = tokio::time::timeout(std::time::Duration::from_secs(5), tasks.join_all()).await;
     Ok(())
 }

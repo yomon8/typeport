@@ -34,6 +34,8 @@ Add `--qr` to display a QR code for each LAN URL in the terminal.
 
 Scan the code for the address on your phone’s subnet. Each QR code contains only the HTTPS URL. Verify the certificate fingerprint and enter the separate six-digit pairing code as usual. If the blocks wrap or look distorted, widen the terminal and restart, or open the printed URL manually. Localhost-only mode has no phone QR code.
 
+In LAN mode the browser can reuse its HTTPS connection for foreground checks. Windows reports a client certificate rejection (`0x80090327`) once per listening address per run. This warning applies to one handshake. Other connections can still work. If you see it, compare the fingerprint for the exact LAN URL with the one in the browser before pairing or sending. Use Tailscale Serve if you cannot verify it.
+
 ### Tailscale Serve
 
 1. In a normal PowerShell window on the PC, check existing Serve routes before assigning the HTTPS root. Both devices must be on the same tailnet. Limit access to the intended devices.

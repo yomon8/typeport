@@ -12,6 +12,7 @@ use std::{
 };
 #[derive(Clone)]
 pub struct State {
+    pub stopping: tokio::sync::watch::Receiver<()>,
     pub device: Arc<Mutex<Device>>,
     pub input: input::Input,
     pub pc: String,
@@ -149,7 +150,10 @@ pub async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Sen
     state: State,
     origin: String,
 ) {
-    let service = hyper::service::service_fn(move |r: Request<hyper::body::Incoming>| {
+    // Refresh the response deadline on each request, never on partial headers.
+    let activity = tokio::sync::Notify::new();
+    let service = hyper::service::service_fn(|r: Request<hyper::body::Incoming>| {
+        activity.notify_one();
         let state = state.clone();
         let origin = origin.clone();
         async move {
@@ -172,23 +176,38 @@ pub async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Sen
         }
     });
     let mut b = hyper::server::conn::http1::Builder::new();
-    b.keep_alive(false)
+    b.keep_alive(true)
         .max_buf_size(16384)
         .timer(hyper_util::rt::TokioTimer::new())
         .header_read_timeout(Duration::from_secs(3));
-    let result = tokio::time::timeout(
-        Duration::from_secs(10),
-        b.serve_connection(hyper_util::rt::TokioIo::new(io), service),
-    )
-    .await;
-    // Never print the underlying error, which may contain request data.
-    match result {
-        Err(_) => eprintln!("HTTP connection timed out."),
-        Ok(Err(e)) if e.is_timeout() => eprintln!("HTTP header timed out."),
-        Ok(Err(e)) if !e.is_incomplete_message() && !e.is_parse() => {
-            eprintln!("HTTP connection failed.");
+    let connection = b.serve_connection(hyper_util::rt::TokioIo::new(io), service);
+    tokio::pin!(connection);
+    let mut stopping = state.stopping.clone();
+    let mut draining = false;
+    loop {
+        tokio::select! {
+            biased;
+            _ = stopping.changed(), if !draining => {
+                // Stop accepting new requests on existing sockets at Ctrl+C.
+                draining = true;
+                connection.as_mut().graceful_shutdown();
+            }
+            result = &mut connection => {
+                // An idle keep-alive connection normally hits the header timeout.
+                // Never print the underlying error, which may contain request data.
+                if let Err(e) = result
+                    && !e.is_timeout() && !e.is_incomplete_message() && !e.is_parse()
+                {
+                    eprintln!("HTTP connection failed.");
+                }
+                break;
+            }
+            _ = activity.notified() => continue,
+            _ = tokio::time::sleep(Duration::from_secs(10)) => {
+                eprintln!("HTTP connection timed out.");
+                break;
+            }
         }
-        _ => {}
     }
 }
 #[cfg(all(test, feature = "mock"))]
@@ -198,6 +217,7 @@ async fn access() {
     let d = Device::open(dir.path().join("d"), false).unwrap();
     let code = d.code.clone().unwrap();
     let state = State {
+        stopping: tokio::sync::watch::channel(()).1,
         device: Arc::new(Mutex::new(d)),
         pc: "pc".into(),
         input: input::start(),
@@ -272,4 +292,35 @@ async fn access() {
             .unwrap_err(),
         "too_large"
     );
+}
+
+#[cfg(all(test, feature = "mock"))]
+#[tokio::test]
+async fn shutdown_closes_idle_keep_alive_socket() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let dir = tempfile::tempdir().unwrap();
+    let (shutdown, stopping) = tokio::sync::watch::channel(());
+    let state = State {
+        stopping,
+        device: Arc::new(Mutex::new(
+            Device::open(dir.path().join("device"), false).unwrap(),
+        )),
+        pc: "pc".into(),
+        input: input::start(),
+    };
+    let (mut client, socket) = tokio::io::duplex(16384);
+    let task = tokio::spawn(serve(socket, state, "https://example.org".into()));
+    client
+        .write_all(b"GET / HTTP/1.1\r\nHost: example.org\r\n\r\n")
+        .await
+        .unwrap();
+    let mut buf = [0; 32];
+    client.read_exact(&mut buf).await.unwrap();
+    assert!(buf.starts_with(b"HTTP/1.1 200"));
+    assert!(!task.is_finished());
+    drop(shutdown);
+    tokio::time::timeout(Duration::from_secs(1), task)
+        .await
+        .unwrap()
+        .unwrap();
 }

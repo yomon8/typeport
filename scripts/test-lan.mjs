@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { Agent, get } from 'node:https';
+import { setTimeout as delay } from 'node:timers/promises';
 import { connect } from 'node:tls';
 import assert from 'node:assert/strict';
 
@@ -17,7 +19,7 @@ const child = spawn(process.argv[2], ['serve', '--lan', '--port', String(port)],
   env: { ...process.env, XDG_CONFIG_HOME: dir, APPDATA: dir },
 });
 const stopped = once(child, 'exit');
-const timer = setTimeout(() => child.kill(), 15000);
+const timer = setTimeout(() => child.kill(), 30000);
 const options = { host: '127.0.0.1', port, rejectUnauthorized: false };
 try {
   let local = false;
@@ -31,29 +33,32 @@ try {
     if (line.includes('Ctrl+C to stop')) break;
   }
   assert.ok(fingerprint);
-  async function request(path, connection) {
-    const tls = connect({ ...options, minVersion: 'TLSv1.3' });
-    try {
-      await once(tls, 'secureConnect');
-      assert.equal(tls.getPeerCertificate().fingerprint256.replaceAll(':', ''), fingerprint);
-      // Do not half-close the client. A browser waits for the response before
-      // sending more bytes, even when the server disables connection reuse.
-      tls.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: ${connection}\r\n\r\n`);
-      let data = '';
-      for await (const chunk of tls) data += chunk;
-      return data;
-    } finally {
-      tls.destroy();
-    }
+  // Like the browser, read framed HTTP responses without waiting for EOF.
+  const agent = new Agent({ keepAlive: true, maxSockets: 1, maxCachedSessions: 0 });
+  async function request(path, status, connection = 'keep-alive') {
+    const req = get({
+      ...options, agent, path, minVersion: 'TLSv1.3', headers: { connection },
+    });
+    const [res] = await once(req, 'response');
+    const socket = res.socket;
+    assert.equal(socket.getPeerCertificate().fingerprint256.replaceAll(':', ''), fingerprint);
+    assert.equal(res.statusCode, status);
+    let data = '';
+    for await (const chunk of res) data += chunk;
+    return { socket, data };
   }
-  for (const connection of ['keep-alive', 'close']) {
-    const page = await request('/', connection);
-    assert.match(page, /^HTTP\/1\.1 200 /);
-    assert.match(page, /id="pair-form"/);
+  const page = await request('/', 200);
+  assert.match(page.data, /id="pair-form"/);
+  // Cross the old 10-second connection deadline while polling at UI cadence.
+  for (let i = 0; i < 7; i++) {
+    await delay(1500);
+    const target = await request('/api/target', 401);
+    assert.equal(target.socket === page.socket, true, 'Target polling should reuse TLS');
   }
-  assert.match(await request('/api/status', 'keep-alive'), /^HTTP\/1\.1 401 /);
-  const notices = await request('/licenses.txt', 'keep-alive');
-  assert.match(notices, /^HTTP\/1\.1 200 /);
+  const { data: notices } = await request('/licenses.txt', 200);
+  const last = await request('/', 200, 'close');
+  assert.match(last.data, /id="pair-form"/);
+  agent.destroy();
   assert.ok(notices.length > 16384);
   if (process.platform === 'win32') {
     assert.match(notices, /\bschannel \d/);

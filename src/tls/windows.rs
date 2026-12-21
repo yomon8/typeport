@@ -14,6 +14,7 @@ use windows_sys::Win32::Security::Cryptography::*;
 pub struct Config {
     cred: SchannelCred,
     _key: Key,
+    certificate_warning: std::sync::Once,
 }
 struct Key(usize);
 impl Drop for Key {
@@ -73,7 +74,11 @@ impl Config {
             .enabled_protocols(&[Protocol::Tls13])
             .cert(cert)
             .acquire(Direction::Inbound)?;
-        Ok(Self { cred, _key: key })
+        Ok(Self {
+            cred,
+            _key: key,
+            certificate_warning: std::sync::Once::new(),
+        })
     }
 }
 
@@ -200,6 +205,15 @@ pub async fn connect(
 ) {
     match tokio::time::timeout(Duration::from_secs(5), accept(socket, &cfg)).await {
         Ok(Ok(io)) => server::serve(io, state, origin).await,
+        Ok(Err(e))
+            if e.raw_os_error() == Some(windows_sys::Win32::Foundation::SEC_E_CERT_UNKNOWN) =>
+        {
+            // Each address has its own certificate. A failed connection is
+            // still dropped, even when the warning has already been shown.
+            cfg.certificate_warning.call_once(|| {
+                eprintln!("A client rejected the certificate for {origin} (0x80090327). Verify the SHA-256 fingerprint on the PC and phone. Further identical warnings for this address are suppressed until restart.");
+            });
+        }
         Ok(Err(e)) => {
             if let Some(code) = e.raw_os_error() {
                 eprintln!("TLS handshake failed (0x{code:08X}).");
