@@ -11,7 +11,33 @@ use windows_sys::Win32::{
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 use windows_sys::core::w;
+
 pub const MODE: &str = "windows";
+
+pub struct Backend;
+
+impl Backend {
+    pub fn init() -> crate::Result<Self> {
+        Ok(Self)
+    }
+
+    pub fn paste_supported(&self) -> bool {
+        true
+    }
+
+    pub fn startup_notice(&self) -> Option<&'static str> {
+        None
+    }
+
+    pub fn foreground(&mut self) -> Window {
+        foreground()
+    }
+
+    pub fn write(&mut self, j: &Job, text: &Text, to: Option<&Window>) -> Result<Action> {
+        write(j, text, to)
+    }
+}
+
 pub fn show(code: &str) -> crate::Result<()> {
     std::fs::OpenOptions::new()
         .write(true)
@@ -19,6 +45,7 @@ pub fn show(code: &str) -> crate::Result<()> {
         .and_then(|mut f| writeln!(f, "Pairing code: {code} (5 minutes, 5 attempts)\r"))
         .map_err(|_| "Run in an interactive console to pair.")
 }
+
 pub fn blocks(s: &str) {
     // SAFETY: use the borrowed standard handle only for console operations.
     unsafe {
@@ -32,7 +59,8 @@ pub fn blocks(s: &str) {
         }
     }
 }
-pub fn foreground() -> Window {
+
+fn foreground() -> Window {
     // SAFETY: process handle owned until CloseHandle; size bounded by path buffer.
     unsafe {
         let h = GetForegroundWindow();
@@ -61,6 +89,7 @@ pub fn foreground() -> Window {
         }
     }
 }
+
 struct Owner(HWND);
 impl Drop for Owner {
     fn drop(&mut self) {
@@ -70,6 +99,7 @@ impl Drop for Owner {
         }
     }
 }
+
 struct Clipboard(bool);
 impl Drop for Clipboard {
     fn drop(&mut self) {
@@ -81,6 +111,7 @@ impl Drop for Clipboard {
         }
     }
 }
+
 fn publish(format: u32, data: &[u16]) -> Result<()> {
     // SAFETY: transfer ownership only after successful publication.
     unsafe {
@@ -99,6 +130,7 @@ fn publish(format: u32, data: &[u16]) -> Result<()> {
         Err(Error::ClipboardFailed)
     }
 }
+
 fn check(to: &Window) -> Result<()> {
     if foreground() != *to {
         return Err(Error::TargetChanged);
@@ -112,7 +144,8 @@ fn check(to: &Window) -> Result<()> {
     }
     Ok(())
 }
-pub fn write(j: &Job, text: &Text, to: Option<&Window>) -> Result<Action> {
+
+fn write(j: &Job, text: &Text, to: Option<&Window>) -> Result<Action> {
     // SAFETY: synchronous on one input thread. The owner outlives the clipboard guard.
     unsafe {
         let owner = Owner(CreateWindowExW(
@@ -213,6 +246,7 @@ pub fn write(j: &Job, text: &Text, to: Option<&Window>) -> Result<Action> {
         Err(Error::DispatchFailed)
     }
 }
+
 #[test]
 fn disposable_clipboard() {
     assert_eq!(size_of::<INPUT>(), 40);
@@ -229,7 +263,7 @@ fn disposable_clipboard() {
     };
     let result = rt
         .block_on(crate::input::submit(
-            &crate::input::start(),
+            &crate::input::start(Backend::init().unwrap()),
             Some(request.validate(false).unwrap()),
             std::time::Instant::now() + Duration::from_secs(3),
         ))

@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64 xvfb
       - run: rustup show active-toolchain
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -27,10 +27,18 @@ jobs:
       - if: runner.os == 'Windows'
         run: choco install make --yes --no-progress
       - run: make setup
-      - run: make test
+      - if: runner.os == 'Windows'
+        run: make test
         env:
           TYPEPORT_DISPOSABLE_CLIPBOARD: '1'
-      - run: make lint build-windows VERSION=ci
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a make test
+        env:
+          TYPEPORT_X11_TEST: '1'
+      - if: runner.os == 'Windows'
+        run: make lint build-windows VERSION=ci
+      - if: runner.os == 'Linux'
+        run: make lint build-windows build-linux VERSION=ci
       - if: runner.os == 'Windows'
         run: |
           test "$(dist/typeport.exe --version)" = ci
@@ -39,5 +47,13 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           bash scripts/check-exe.sh dist/typeport.exe "$GITHUB_SHA"
+          bash scripts/check-linux.sh dist/typeport "$GITHUB_SHA"
+          test "$(dist/typeport --version)" = ci
+          dist/typeport --help
+          if env -u DISPLAY -u WAYLAND_DISPLAY -u XDG_SESSION_TYPE ./dist/typeport serve; then
+            echo "Expected headless serve to fail" >&2
+            exit 1
+          fi
+          xvfb-run -a node scripts/test-lan.mjs ./dist/typeport
           (cd web && npx playwright install --with-deps chromium --only-shell)
           make test-e2e VERSION=ci

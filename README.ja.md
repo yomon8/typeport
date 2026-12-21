@@ -2,10 +2,10 @@
 
 [English](README.md) · [設計](docs/architecture.md) · [セキュリティ](docs/security.md) · [実機テスト](docs/manual-testing.md)
 
-スマホで音声入力した文章を、**Windows 11** の最前面アプリへそのまま貼り付けられるツールです。Claude Code、Codex、VS Code、ChatGPT などへの文章入力を想定しています。内容を確認してから **Send** を押すか、**Direct** モードで発話が 2.5 秒止まるたびに自動送信できます。
+スマホで音声入力した文章を、**Windows 11** や **Linux（X11）** の最前面アプリへそのまま貼り付けられるツールです。Claude Code、Codex、VS Code、ChatGPT などへの文章入力を想定しています。内容を確認してから **Send** を押すか、**Direct** モードで発話が 2.5 秒止まるたびに自動送信できます。
 
 - **いつものスマホ IME をそのまま活用**: スマホ画面は通常のテキストエリアで動作するため、音声認識は Gboard などのキーボードが担当します。typeport が受け取るのは送信時のテキストだけです。
-- **単一 exe で手軽に起動**: **Windows 11 amd64** 向けのポータブル実行ファイルです。インストール、管理者権限、Rust、Node.js、外部 CDN、クラウドアカウントは不要です。
+- **単一実行ファイルで手軽に起動**: **Windows 11 amd64** と **Linux amd64（静的リンク musl）** 向けのポータブル実行ファイルです。インストール、管理者/root 権限、Rust、Node.js、外部 CDN、クラウドアカウントは不要です。
 - **ローカル完結・プライバシー重視**: 自宅 Wi-Fi から直接接続するか、自分の Tailscale Serve 経由で接続できます。入力履歴の保存・ログ出力・テレメトリは一切ありません。
 - **日本語の入力に対応**: CLI とスマホ UI の表示は英語ですが、日本語・英語・絵文字など任意の言語を入力・転送できます。
 
@@ -17,13 +17,30 @@
 
 ### 1. ダウンロードと検証
 
-[Releases](https://github.com/yomon8/typeport/releases) から Windows 用 exe（`typeport_<version>_windows_amd64.exe`）とチェックサム（`checksums_<version>.txt`）を入手します（ソースからビルドする場合は[開発](#開発)を参照してください）。
+[Releases](https://github.com/yomon8/typeport/releases) からプラットフォーム向けの実行ファイルとチェックサムを入手します（ソースからビルドする場合は[開発](#開発)を参照してください）。
 
-Windows の一般ユーザー（非管理者）の PowerShell で SHA-256 を照合し、一般ユーザーが書き込めるフォルダーに `typeport.exe` として配置します。
+- **Windows amd64**: `typeport_<version>_windows_amd64.exe` と `checksums_<version>.txt`
+- **Linux amd64（静的バイナリ）**: `typeport_<version>_linux_amd64` と `checksums_<version>_linux_amd64.txt`
+
+Windows では一般ユーザー（非管理者）の PowerShell で SHA-256 を照合し、書き込み可能なフォルダーに `typeport.exe` として配置します。
 
 ```powershell
 Get-FileHash .\typeport_*_windows_amd64.exe
 ```
+
+Linux では SHA-256 を照合し、実行権限を付与して一般ユーザーが書き込めるフォルダー（例: `~/.local/bin/typeport`）に配置します。
+
+```sh
+sha256sum --check checksums_*_linux_amd64.txt
+chmod +x typeport_*_linux_amd64
+mv typeport_*_linux_amd64 ./typeport
+```
+
+> [!NOTE]
+> **Linux ディスプレイサーバーの対応状況**:
+> - **X11**: フル対応（**Manual**・**Direct**・**Copy only**）。Pure Rust の X11 EWMH・クリップボード所有・`XTEST`（`Ctrl+V`）で動作します。多くの Linux ターミナルは標準の貼り付けが `Ctrl+Shift+V` のため、**Copy only** を使うか端末側で `Ctrl+V` を貼り付けに割り当ててください。
+> - **Wayland（KDE Plasma / Sway / Hyprland / wlroots 系）**: `ext-data-control-v1` または `zwlr-data-control-manager-v1` を使い **Copy only** 専用モードで動作します。Wayland は非特権アプリからのアクティブウィンドウ取得やキー送出を禁止しているため、**Send** と **Direct** は無効になります。
+> - **GNOME Wayland（Mutter）**: Mutter が `ext-data-control-v1` / `zwlr-data-control-manager-v1` を提供しないため非対応です。XWayland へ暗黙フォールバックせず起動時にエラーで終了します。X11 セッションをご利用ください。
 
 ### 2. 接続方法を選ぶ
 
@@ -118,10 +135,14 @@ tailscale serve status
 
 | 送信先アプリ | 1 行の **Send** | 複数行の **Send**（Manual） | **Direct** | **Copy only** |
 | --- | --- | --- | --- | --- |
-| **メモ帳**、**Notepad++** | 対応 | 対応 | タブなし 1 行のみ | 対応 |
-| **Windows Terminal**、**VS Code**、**Chrome**、不明なアプリ | 対応 *（シェルでは要注意）* | 非対応 *（**Copy only** を使用）* | タブなし 1 行のみ | 対応 |
+| **メモ帳**、**Notepad++**（Windows） | 対応 | 対応 | タブなし 1 行のみ | 対応 |
+| **gedit**、**gnome-text-editor**、**kwrite**、**mousepad**、**leafpad**、**xed**、**pluma**、**featherpad**（Linux X11） | 対応 | 対応 | タブなし 1 行のみ | 対応 |
+| **Windows Terminal**、Linux ターミナル（`alacritty`, `kitty`, `konsole` 等）、**VS Code**、**Kate**、ブラウザ、不明なアプリ | 対応 *（シェルでは要注意。Linux 端末は多くが `Ctrl+Shift+V`）* | 非対応 *（**Copy only** を使用）* | タブなし 1 行のみ | 対応 |
+| **Wayland セッション**（KDE / Sway / Hyprland / wlroots） | 非対応 | 非対応 | 非対応 | 対応 |
 
 ## コマンドと端末管理
+
+*（Linux では `.\typeport.exe` を `./typeport` に読み替えてください。）*
 
 | やりたいこと | コマンド |
 | --- | --- |
@@ -131,13 +152,13 @@ tailscale serve status
 | PC 単体のみ（`http://127.0.0.1:3847/`） | `.\typeport.exe` *（または `.\typeport.exe serve --host 127.0.0.1 --port 3847`）* |
 | 端末変更・URL/IP 変更・ロック解除 | 普段の `serve` コマンドに `--pair` を追加 *（例: `.\typeport.exe serve --lan --pair`）* |
 | ペアリング解除（スマホ紛失時など） | `.\typeport.exe revoke` |
-| 最新の Windows 安定版へ更新 | `.\typeport.exe --update` |
+| 最新の安定版へ更新 | `.\typeport.exe --update` |
 | バージョン・ヘルプ表示 | `.\typeport.exe --version` / `.\typeport.exe --help` |
 
 - **アクセス範囲**: 引数なしでは PC 自身から `http://127.0.0.1:3847/` のみ接続できます。自宅 LAN では毎回 `serve --lan`、リバースプロキシ経由では毎回 `serve --origin` を指定してください（両者は併用不可。プロキシは `Host` ヘッダーを保持する必要があります。全アドレスでの待ち受けには `serve --lan` が必須です）。
 - **登録は 1 台のみ**: 設定を変える前に typeport を停止してください。`--pair` を付けて起動すると、新しい端末の認証が成功するまで旧端末の接続が維持され、成功時に旧端末が失効します。
-- **スマホ紛失時**: 停止後にまず `.\typeport.exe revoke` を実行してください。認証用ダイジェスト（`%APPDATA%\typeport\windows.device`）を削除して終了し、次回起動時に新しいペアリングコードを発行します。
-- **必ず `Ctrl+C` で停止する**: Windows 11 では Schannel で TLS 1.3 を処理し、IP ごとに一時的なユーザー用 CNG 鍵コンテナを作成します。強制終了すると鍵が残る場合があります。
+- **スマホ紛失時**: 停止後にまず `revoke` を実行してください。認証用ダイジェスト（Windows は `%APPDATA%\typeport\windows.device`、Linux は `~/.config/typeport/linux.device`）を削除して終了し、次回起動時に新しいペアリングコードを発行します。
+- **必ず `Ctrl+C` で停止する**: Windows 11 では Schannel で TLS 1.3 を処理し、IP ごとに一時的なユーザー用 CNG 鍵コンテナを作成します。強制終了すると鍵が残る場合があります。Linux では typeport の起動中のみクリップボード所有が維持されます。
 
 <details>
 <summary>Rust 版以前からの移行について</summary>
@@ -159,8 +180,8 @@ tailscale serve status
 ```
 
 - **明示実行のみ**: GitHub への更新確認はこのコマンドを実行したときだけ行います。
-- **検証済みアップデート**: 新しい Windows amd64 安定版があれば、SHA-256 と埋め込みバージョンを確認したうえで同じ場所の exe を置き換えます。ペアリング情報と LAN 証明書は維持されます。
-- **旧 exe が使用中の場合**: Windows が削除できなかったときはバックアップのパスを表示します。旧版をすべて終了し、新版の動作を確認してから削除できます。
+- **検証済みアップデート**: ご利用の OS（`windows_amd64` または `linux_amd64`）向けの新しい安定版があれば、SHA-256、GitHub アセットダイジェスト、埋め込みバージョンを確認したうえで同じ場所の実行ファイルを置き換えます。ペアリング情報と LAN 証明書は維持されます。
+- **旧 exe が使用中の場合 / Linux の前提**: Windows が削除できなかったときはバックアップのパスを表示します。旧版をすべて終了し、新版の動作を確認してから削除できます。Linux の `--update` では OS の CA 証明書（例: `/etc/ssl/certs/ca-certificates.crt`）を参照し、置き換え時に実行権限を保持します。
 - **手動更新が必要なケース**: `--update` 未対応の旧版、開発版、プレリリース版からは、[使い始める](#使い始める)の手順で安定版を手動で入手してください。詳しくは[更新時の信頼範囲と復旧方法](docs/security.md#explicit-software-updates)を参照してください。
 
 ## プライバシー・安全上の注意と制約
@@ -168,7 +189,7 @@ tailscale serve status
 > [!WARNING]
 > **Manual 送信・Direct 送信・Copy only のいずれも、PC のクリップボードを上書きし、元の内容には復元しません。** パスワードやトークンなどの機密情報は送らないでください。
 
-- **クリップボードの扱い**: Windows のクリップボード履歴やクラウド同期から除外する指定を行いますが、PC 上の他アプリが内容を読み取る可能性があります。
+- **クリップボードの扱い**: Windows では履歴やクラウド同期からの除外を指定します。Linux では互換クリップボードマネージャ向けに `x-kde-passwordManagerHint`（`secret`）ヒントを提示しますが、PC 上の他アプリが内容を読み取る可能性があります。Linux で **Copy only** を使った場合は、貼り付けが終わるまで typeport を起動したままにしてください。
 - **履歴・ログなし**: typeport は入力本文をログや履歴に保存しません。音声入力時の通信は利用しているスマホ IME の仕様・設定に依存します。
 - **貼り付け保証と `Enter` なし**: **Send** は Unicode テキストをクリップボードへ設定し `Ctrl+V` を送るだけで、`Enter` は送りません。送信成功の応答はキー送信の完了を意味し、アプリ側で実際に貼り付けられたことは保証できません。管理者権限のアプリや独自のキー割り当てでは失敗することがあります。
 - **フォーカス変化の限界**: 下書き中に送信先が変わった場合は、PC を確認してから新しい送信先を承認してください。同じウィンドウ内でのタブ・ペイン・入力欄の切り替えや、最終確認直後の切り替えは検知しきれない場合があります。
@@ -186,25 +207,28 @@ tailscale serve status
 
 ## 開発
 
-Linux の Dev Container は作成時に `make setup` を実行し、ポート `3847` と `5173` を転送します。Debian / Ubuntu で直接開発する場合は、`rustup`、Node.js 24、npm、Git、Make、`build-essential`、`binutils`、`gcc-mingw-w64-x86-64` を用意してください。リポジトリのルートでコマンドを実行すると、`rustup` が [rust-toolchain.toml](rust-toolchain.toml) に従って指定の Rust、`rustfmt`、Clippy、Windows GNU ターゲットを導入します。
+Linux の Dev Container は作成時に `make setup` を実行し、ポート `3847` と `5173` を転送します。Debian / Ubuntu で直接開発する場合は、`rustup`、Node.js 24、npm、Git、Make、`build-essential`、`binutils`、`gcc-mingw-w64-x86-64`、`xvfb` を用意してください。リポジトリのルートでコマンドを実行すると、`rustup` が [rust-toolchain.toml](rust-toolchain.toml) に従って指定の Rust、`rustfmt`、Clippy、Windows GNU ターゲット、Linux 静的 `musl` ターゲットを導入します。
 
-Windows x64 で直接ビルドする場合は、Git Bash、GNU Make、Node.js 24、npm、`rustup`（MSVC 版）、MSVC Build Tools、Windows SDK を用意します。配布用 exe は Linux で MinGW-w64 を使って生成します。どちらも Windows での TLS 処理には Schannel を使用します。
+Windows x64 で直接ビルドする場合は、Git Bash、GNU Make、Node.js 24、npm、`rustup`（MSVC 版）、MSVC Build Tools、Windows SDK を用意します。Linux では配布用の Windows exe（MinGW-w64）と静的リンク Linux amd64 バイナリ（`x86_64-unknown-linux-musl`）の両方を生成します。Windows は Schannel と WinHTTP、Linux は `rustls-pure`・`x11rb`・`wayland-client` を使用します。
 
 ```sh
 make setup                     # 依存関係の取得と web/dist の生成
 make dev                       # Mock API と Vite を起動（http://127.0.0.1:5173）
-make build                     # Linux は Mock、Windows はネイティブ版
+make build                     # ローカルのネイティブ版（dist/typeport または dist/typeport.exe）
+make build-mock                # dist/typeport-mock を生成
 make build-windows             # dist/typeport.exe を生成
+make build-linux               # dist/typeport（静的 musl）を生成
 make test
+TYPEPORT_X11_TEST=1 xvfb-run -a make test
 make lint
 (cd web && npx playwright install --with-deps chromium --only-shell)
 make test-e2e
 make dist VERSION=v0.1.0-local.1  # ローカル検証用（公開はしません）
 ```
 
-再ビルド前に `Ctrl+C` で開発サーバーを停止してください。Make が埋め込み UI と各バイナリ向けのライセンス表記を生成します。Linux で Rust のテストだけを実行する場合はセットアップ後に `cargo test --features mock` を使います。`make dist` は `dist/` 内の同名ファイルを上書きするため、検証用には未使用のバージョンを指定してください。
+再ビルド前に `Ctrl+C` で開発サーバーを停止してください。Make が埋め込み UI と各バイナリ向けのライセンス表記を生成します。Linux の `make test` は `mock` とネイティブ Linux の両方の単体テストを実行します（`TYPEPORT_X11_TEST=1 xvfb-run -a` で Xvfb を使った X11 結合テストも実行できます）。`make dist` は `dist/` 内の同名ファイルを上書きするため、検証用には未使用のバージョンを指定してください。
 
-Linux で埋め込み UI を確認する場合は `dist/typeport-mock serve --pair` を使います（Mock は本文を破棄します）。PR 時は Linux と Windows で検証し、`v0.1.0` などのタグ作成時は検証後に Windows amd64 版とチェックサムのみを公開します。
+デスクトップ環境なしで埋め込み UI を確認する場合は `dist/typeport-mock serve --pair` を使います（Mock は本文を破棄します）。PR 時は Linux と Windows で検証し、`v0.3.0` などのタグ作成時は検証とスモークテスト後に Windows amd64 版・Linux amd64 静的バイナリ版とそれぞれのチェックサムを公開します。
 
 メンテナー向けの[リリース用 Skill](.agents/skills/typeport-release-head/SKILL.md) では、`main` のコミット済み最新版を対象に、バージョン選定から検証、公開結果の確認まで行います。GitHub Actions は配布する exe を Windows 上で実行し、バージョン、ヘルプ、TLS 1.3 の応答を検証してから公開します。`v0.2.0-rc.1` などのプレリリースは安定版の自己更新対象外です。
 

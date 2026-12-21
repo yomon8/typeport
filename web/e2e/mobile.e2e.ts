@@ -448,3 +448,30 @@ test('Direct stays off after disconnect, hiding or target changes', async ({ pag
   await page.waitForTimeout(2600);
   expect(sends).toBe(0);
 });
+
+test('Copy-only session disables Send and Direct while Copy only works', async ({ page }) => {
+  await page.route('**/api/status', route => route.fulfill({
+    json: { pc: 'linux-pc', mode: 'linux', paste: false },
+  }));
+  await page.route('**/api/target', route => route.fulfill({
+    json: { app: '', target_id: '', multiline: false },
+  }));
+  await page.locator('#code').fill(code);
+  await page.locator('#connect').tap();
+  await expect(page.locator('#app')).toHaveText('Copy only mode');
+  await expect(page.locator('#mock')).toBeHidden();
+  await expect(page.locator('#feedback')).toContainText('Paste is unavailable in this session');
+  await expect(page.locator('#direct')).toBeDisabled();
+  await expect(page.locator('#send')).toBeDisabled();
+  const text = page.locator('#text');
+  await text.fill('Wayland copy\nsecond line');
+  await fits(page);
+  await expect(page.locator('#send')).toBeDisabled();
+  await expect(page.locator('#copy')).toBeEnabled();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 360, height: 376 });
+  await fits(page);
+  await page.locator('#copy').tap();
+  await expect(page.locator('#feedback')).toContainText('Nothing was copied');
+  await expect(text).toHaveValue('');
+});

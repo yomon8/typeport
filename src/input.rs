@@ -26,7 +26,7 @@ pub enum Error {
     #[cfg(not(feature = "mock"))]
     #[error("clipboard_failed")]
     ClipboardFailed,
-    #[cfg(not(feature = "mock"))]
+    #[cfg(all(windows, not(feature = "mock")))]
     #[error("clipboard_busy")]
     ClipboardBusy,
     #[cfg(not(feature = "mock"))]
@@ -63,7 +63,16 @@ impl Window {
     fn multiline(&self) -> bool {
         matches!(
             self.app.to_ascii_lowercase().as_str(),
-            "notepad.exe" | "notepad++.exe"
+            "notepad.exe"
+                | "notepad++.exe"
+                | "gedit"
+                | "gnome-text-editor"
+                | "kwrite"
+                | "mousepad"
+                | "leafpad"
+                | "xed"
+                | "pluma"
+                | "featherpad"
         )
     }
 }
@@ -135,6 +144,20 @@ impl Job {
     pub fn expired(&self) -> bool {
         self.reply.is_closed() || Instant::now() >= self.until
     }
+
+    #[cfg(all(target_os = "linux", not(feature = "mock")))]
+    pub fn remaining(&self) -> Duration {
+        self.until.saturating_duration_since(Instant::now())
+    }
+
+    #[cfg(all(test, target_os = "linux", not(feature = "mock")))]
+    pub(crate) fn test_job(until: Instant, reply: oneshot::Sender<Result<Value>>) -> Self {
+        Self {
+            write: None,
+            until,
+            reply,
+        }
+    }
 }
 pub type Input = mpsc::Sender<Job>;
 pub async fn submit(input: &Input, write: Option<Write>, until: Instant) -> Result<Value> {
@@ -158,15 +181,23 @@ struct Entry {
     result: Result<Action>,
     expires: Instant,
 }
-#[derive(Default)]
 struct Service {
+    backend: platform::Backend,
     seen: HashMap<String, Entry>,
     last: Window,
     id: String,
 }
 impl Service {
+    fn new(backend: platform::Backend) -> Self {
+        Self {
+            backend,
+            seen: HashMap::new(),
+            last: Window::default(),
+            id: String::new(),
+        }
+    }
     fn snapshot(&mut self) {
-        let w = platform::foreground();
+        let w = self.backend.foreground();
         if w != self.last {
             self.id = if w.handle == 0 || w.pid == 0 {
                 String::new()
@@ -220,7 +251,7 @@ impl Service {
             } else {
                 None
             };
-            platform::write(j, &w.text, to)
+            self.backend.write(j, &w.text, to)
         })();
         if matches!(result, Err(Error::TargetChanged)) {
             self.last = Window::default();
@@ -237,10 +268,10 @@ impl Service {
         result.map(|a| json!({"action":a}))
     }
 }
-pub fn start() -> Input {
+pub fn start(backend: platform::Backend) -> Input {
     let (tx, mut rx) = mpsc::channel::<Job>(32);
     std::thread::spawn(move || {
-        let mut s = Service::default();
+        let mut s = Service::new(backend);
         while let Some(j) = rx.blocking_recv() {
             let result = s.apply(&j);
             let _ = j.reply.send(result);
@@ -297,10 +328,39 @@ mod tests {
         assert!(request(&"🙂".repeat(4096)).validate(false).is_ok());
         assert!(request("line").validate(true).is_err());
         for app in [
+            "notepad.exe",
+            "Notepad++.exe",
+            "gedit",
+            "gnome-text-editor",
+            "kwrite",
+            "mousepad",
+            "leafpad",
+            "xed",
+            "pluma",
+            "featherpad",
+        ] {
+            assert!(
+                Window {
+                    app: app.into(),
+                    ..Default::default()
+                }
+                .multiline()
+            )
+        }
+        for app in [
             "cmd.exe",
             "Code.exe",
             "chrome.exe",
             "WindowsTerminal.exe",
+            "bash",
+            "gnome-terminal-server",
+            "kitty",
+            "alacritty",
+            "konsole",
+            "kate",
+            "code",
+            "firefox",
+            "chromium",
             "other.exe",
             "",
         ] {
@@ -316,7 +376,7 @@ mod tests {
     #[cfg(feature = "mock")]
     #[tokio::test]
     async fn concurrent_replay() {
-        let tx = start();
+        let tx = start(platform::Backend::init().unwrap());
         let until = Instant::now() + Duration::from_secs(3);
         let send = |s: &str| submit(&tx, Some(request(s).validate(false).unwrap()), until);
         let (a, b) = tokio::join!(send("a"), send("a"));
@@ -330,7 +390,7 @@ mod tests {
 #[cfg(all(test, feature = "mock"))]
 #[tokio::test]
 async fn stale_target_and_canceled_work() {
-    let input = start();
+    let input = start(platform::Backend::init().unwrap());
     let until = Instant::now() + Duration::from_secs(2);
     let snapshot = submit(&input, None, until).await.unwrap();
     assert_eq!(snapshot["app"], "Notepad.exe");
@@ -347,7 +407,7 @@ async fn stale_target_and_canceled_work() {
     let (reply, rx) = oneshot::channel();
     drop(rx);
     assert_eq!(
-        Service::default().apply(&Job {
+        Service::new(platform::Backend::init().unwrap()).apply(&Job {
             reply,
             until,
             write: None

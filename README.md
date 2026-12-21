@@ -2,10 +2,10 @@
 
 [日本語](README.ja.md) · [Architecture](docs/architecture.md) · [Security](docs/security.md) · [Manual checks](docs/manual-testing.md)
 
-Dictate on your phone and send text straight to the active window on **Windows 11**—ideal for writing prompts and messages in Claude Code, Codex, VS Code, ChatGPT, or any editor. Review your text and tap **Send**, or switch to **Direct** to send automatically after a 2.5-second pause.
+Dictate on your phone and send text straight to the active window on **Windows 11** or **Linux (X11)**—ideal for writing prompts and messages in Claude Code, Codex, VS Code, ChatGPT, or any editor. Review your text and tap **Send**, or switch to **Direct** to send automatically after a 2.5-second pause.
 
 - **Use your own phone keyboard**: Runs in a standard mobile browser textarea, so Gboard or your preferred IME handles speech recognition. Typeport only receives text when you send it.
-- **One portable `.exe`**: Built for **Windows 11 amd64**. No installer, administrator privileges, Rust, Node.js, external CDN, or cloud account required for local use.
+- **One portable executable**: Built for **Windows 11 amd64** and **Linux amd64** (static `musl` ELF). No installer, administrator/root privileges, Rust, Node.js, external CDN, or cloud account required for local use.
 - **Local-first and private**: Connect directly over home Wi-Fi or through your private Tailscale Serve route. No text logs, draft persistence, or telemetry.
 - **Multilingual text input**: The CLI and mobile UI use English, while text input supports any language (English, Japanese, emoji, and more).
 
@@ -17,13 +17,30 @@ Dictate on your phone and send text straight to the active window on **Windows 1
 
 ### 1. Download and verify
 
-Download `typeport_<version>_windows_amd64.exe` and `checksums_<version>.txt` from [Releases](https://github.com/yomon8/typeport/releases) (or build from source under [Development](#development)).
+Download the release binary and its checksum manifest from [Releases](https://github.com/yomon8/typeport/releases) (or build from source under [Development](#development)):
 
-In a standard (non-admin) PowerShell window, compare the SHA-256 hash against the checksum file, then rename the executable to `typeport.exe` in a user-writable folder:
+- **Windows amd64**: `typeport_<version>_windows_amd64.exe` and `checksums_<version>.txt`
+- **Linux amd64 (static)**: `typeport_<version>_linux_amd64` and `checksums_<version>_linux_amd64.txt`
+
+On Windows (standard PowerShell), compare the SHA-256 hash against `checksums_<version>.txt`, then rename the executable to `typeport.exe` in a user-writable folder:
 
 ```powershell
 Get-FileHash .\typeport_*_windows_amd64.exe
 ```
+
+On Linux, verify the SHA-256 hash against `checksums_<version>_linux_amd64.txt`, mark it executable, and move it to a user-writable folder (for example `~/.local/bin/typeport`):
+
+```sh
+sha256sum --check checksums_*_linux_amd64.txt
+chmod +x typeport_*_linux_amd64
+mv typeport_*_linux_amd64 ./typeport
+```
+
+> [!NOTE]
+> **Linux display server support**:
+> - **X11**: Full support (**Manual**, **Direct**, and **Copy only**). Uses pure-Rust X11 EWMH, clipboard ownership, and `XTEST` (`Ctrl+V`). Many Linux terminal emulators bind paste to `Ctrl+Shift+V` by default—either use **Copy only** or bind `Ctrl+V` to paste in your terminal.
+> - **Wayland (KDE Plasma, Sway, Hyprland, wlroots)**: Runs in **Copy only** mode via `ext-data-control-v1` or `zwlr-data-control-manager-v1`. **Send** and **Direct** are disabled because Wayland intentionally blocks unprivileged foreground-window inspection and key injection.
+> - **GNOME Wayland (Mutter)**: Unsupported at startup because Mutter does not expose `ext-data-control-v1` or `zwlr-data-control-manager-v1`. Typeport never falls back to XWayland; use an X11 session for full support.
 
 ### 2. Choose how to connect
 
@@ -118,10 +135,14 @@ Maximum size is **16 KiB UTF-8** per request.
 
 | Target app | Single-line **Send** | Multiline **Send** (Manual) | **Direct** | **Copy only** |
 | --- | --- | --- | --- | --- |
-| **Notepad**, **Notepad++** | Yes | Yes | Single line, no tabs | Yes |
-| **Windows Terminal**, **VS Code**, **Chrome**, unknown apps | Yes *(use care in shells)* | No *(use **Copy only**)* | Single line, no tabs | Yes |
+| **Notepad**, **Notepad++** (Windows) | Yes | Yes | Single line, no tabs | Yes |
+| **gedit**, **gnome-text-editor**, **kwrite**, **mousepad**, **leafpad**, **xed**, **pluma**, **featherpad** (Linux X11) | Yes | Yes | Single line, no tabs | Yes |
+| **Windows Terminal**, Linux terminals (`alacritty`, `kitty`, `konsole`, etc.), **VS Code**, **Kate**, browsers, unknown apps | Yes *(use care in shells; Linux terminals often need `Ctrl+Shift+V`)* | No *(use **Copy only**)* | Single line, no tabs | Yes |
+| **Wayland sessions** (KDE/Sway/Hyprland/wlroots) | No | No | No | Yes |
 
 ## Commands and device management
+
+*(On Linux, replace `.\typeport.exe` with `./typeport`.)*
 
 | Task | Command |
 | --- | --- |
@@ -131,13 +152,13 @@ Maximum size is **16 KiB UTF-8** per request.
 | Local PC only (`http://127.0.0.1:3847/`) | `.\typeport.exe` *(or `.\typeport.exe serve --host 127.0.0.1 --port 3847`)* |
 | Replace device, change URL/IP, or clear lockout | Add `--pair` to your usual `serve` command *(e.g. `.\typeport.exe serve --lan --pair`)* |
 | Revoke paired phone (e.g. lost phone) | `.\typeport.exe revoke` |
-| Update to latest stable Windows release | `.\typeport.exe --update` |
+| Update to latest stable release | `.\typeport.exe --update` |
 | Check version or CLI help | `.\typeport.exe --version` / `.\typeport.exe --help` |
 
 - **Access scope**: With no arguments, only the PC itself can open `http://127.0.0.1:3847/`. Use `serve --lan` on each home LAN start or `serve --origin` for a loopback reverse proxy that preserves `Host`. `--lan` and `--origin` are mutually exclusive, and a wildcard host (`0.0.0.0`) requires `serve --lan`.
 - **One paired device at a time**: Stop Typeport before changing access options. Adding `--pair` keeps the previous device active until the new pairing succeeds.
-- **Lost phone**: Stop Typeport and run `.\typeport.exe revoke` first. It removes the device digest at `%APPDATA%\typeport\windows.device` and exits; the next start offers pairing.
-- **Always stop with `Ctrl+C`**: Windows 11 uses Schannel for TLS 1.3 and creates a temporary user CNG key container per address. A forced exit can leave a container behind.
+- **Lost phone**: Stop Typeport and run `revoke` first. It removes the device digest (`%APPDATA%\typeport\windows.device` on Windows, `~/.config/typeport/linux.device` on Linux) and exits; the next start offers pairing.
+- **Always stop with `Ctrl+C`**: Windows 11 uses Schannel for TLS 1.3 and creates a temporary user CNG key container per address. A forced exit can leave a container behind. On Linux, clipboard ownership also lasts only while Typeport is running.
 
 <details>
 <summary>Upgrading from pre-Rust builds</summary>
@@ -159,8 +180,8 @@ Stop Typeport with `Ctrl+C`. From a user-writable folder, run `--update` on its 
 ```
 
 - **Explicit only**: Only `--update` contacts GitHub.
-- **Verified replacement**: Installs a newer stable Windows amd64 release at the same path after verifying SHA-256 and the embedded version. Pairing and LAN certificates stay in place.
-- **Locked executable**: If Windows keeps the old exe open, Typeport prints its backup path. Delete it after all old instances exit and the new version works.
+- **Verified replacement**: Installs a newer stable release for your platform (`windows_amd64` or `linux_amd64`) at the same path after verifying SHA-256, GitHub asset digests, and the embedded version. Pairing and LAN certificates stay in place.
+- **Locked executable**: If Windows keeps the old exe open, Typeport prints its backup path. Delete it after all old instances exit and the new version works. On Linux, `--update` requires system CA certificates (for example `/etc/ssl/certs/ca-certificates.crt`) and preserves executable permissions.
 - **Manual updates**: Older builds without `--update`, development builds, and prereleases must install a stable release manually via [Quick start](#quick-start). See [update trust and recovery](docs/security.md#explicit-software-updates).
 
 ## Privacy, safety, and limits
@@ -168,7 +189,7 @@ Stop Typeport with `Ctrl+C`. From a user-writable folder, run `--update` on its 
 > [!WARNING]
 > **Manual sends, Direct sends, and Copy only overwrite the PC clipboard without restoring its previous contents.** Never send passwords, tokens, or other secrets.
 
-- **Clipboard privacy**: Typeport asks Windows to exclude sent text from clipboard history and cloud sync, though other software on the PC can still read the clipboard.
+- **Clipboard privacy**: On Windows, Typeport asks the OS to exclude sent text from clipboard history and cloud sync. On Linux, Typeport offers the `x-kde-passwordManagerHint` (`secret`) hint for compatible clipboard managers, though other software on the PC can still read the clipboard. Keep Typeport running on Linux until you have pasted from **Copy only**.
 - **No text retention**: Typeport never stores input history or logs text. Your phone IME may still send speech audio or text to its provider.
 - **No guaranteed paste or Enter**: **Send** sets Unicode clipboard data and dispatches `Ctrl+V` (never `Enter`). An acknowledgement does not prove the destination pasted anything—elevated (admin) apps or custom key bindings can block or ignore `Ctrl+V`.
 - **Focus changes**: If the active window changes while drafting, verify the destination on the PC before confirming it. Switches between tabs, panes, or fields inside the same window—or right after the last check—may go undetected.
@@ -186,23 +207,26 @@ See [docs/security.md](docs/security.md) for the full threat model and [docs/man
 
 ## Development
 
-The Linux Dev Container runs `make setup` and forwards ports `3847` and `5173`. On Debian or Ubuntu, install `rustup`, Node.js 24 with npm, Git, Make, `build-essential`, `binutils`, and `gcc-mingw-w64-x86-64`. Run commands from the repository root; `rustup` reads [rust-toolchain.toml](rust-toolchain.toml) to install the pinned compiler, `rustfmt`, Clippy, and the Windows GNU target.
+The Linux Dev Container runs `make setup` and forwards ports `3847` and `5173`. On Debian or Ubuntu, install `rustup`, Node.js 24 with npm, Git, Make, `build-essential`, `binutils`, `gcc-mingw-w64-x86-64`, and `xvfb`. Run commands from the repository root; `rustup` reads [rust-toolchain.toml](rust-toolchain.toml) to install the pinned compiler, `rustfmt`, Clippy, the Windows GNU target, and the Linux static `musl` target.
 
-For native Windows x64 builds, use Git Bash with GNU Make, Node.js 24, npm, `rustup` (MSVC host), MSVC Build Tools, and the Windows SDK. Linux builds the release exe with MinGW-w64. Both targets use Schannel on Windows.
+For native Windows x64 builds, use Git Bash with GNU Make, Node.js 24, npm, `rustup` (MSVC host), MSVC Build Tools, and the Windows SDK. Linux builds both the Windows release exe (with MinGW-w64) and the static Linux amd64 binary (with `x86_64-unknown-linux-musl`). Windows uses Schannel and WinHTTP; Linux uses `rustls-pure`, `x11rb`, and `wayland-client`.
 
 ```sh
 make setup                     # fetch dependencies and generate web/dist
 make dev                       # mock API + Vite at http://127.0.0.1:5173
-make build                     # Linux mock or Windows native
+make build                     # local native binary (dist/typeport or dist/typeport.exe)
+make build-mock                # dist/typeport-mock
 make build-windows             # dist/typeport.exe
+make build-linux               # dist/typeport (static musl)
 make test
+TYPEPORT_X11_TEST=1 xvfb-run -a make test
 make lint
 (cd web && npx playwright install --with-deps chromium --only-shell)
 make test-e2e
 make dist VERSION=v0.1.0-local.1  # local example, never publishes
 ```
 
-Stop the dev servers with `Ctrl+C` before rebuilding. Make builds the embedded UI and collects license notices for each executable. Linux development uses the `mock` Cargo feature (for example, `cargo test --features mock` after setup). Use a distinct local version for each package because `make dist` replaces same-named files in `dist/`. To exercise embedded assets on Linux, run `dist/typeport-mock serve --pair` (mock discards text). PR checks run on Linux and Windows; version tags such as `v0.1.0` run verification before publishing only Windows amd64 and its checksums.
+Stop the dev servers with `Ctrl+C` before rebuilding. Make builds the embedded UI and collects license notices for each executable. Development tests run both the `mock` feature and native Linux unit tests (`TYPEPORT_X11_TEST=1 xvfb-run -a` enables Xvfb X11 integration tests). Use a distinct local version for each package because `make dist` replaces same-named files in `dist/`. To exercise embedded assets without a desktop session, run `dist/typeport-mock serve --pair` (mock discards text). PR checks run on Linux and Windows; version tags such as `v0.3.0` run verification and smoke tests before publishing Windows amd64, static Linux amd64, and their checksum manifests.
 
 For maintainers, the [Typeport release skill](.agents/skills/typeport-release-head/SKILL.md) selects a version for committed `main`, checks the build, and verifies publication. Before publishing, the workflow verifies the packaged exe on Windows (version, help, and TLS 1.3 responses). Tags such as `v0.2.0-rc.1` produce prereleases outside the stable update channel.
 

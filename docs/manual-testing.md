@@ -36,4 +36,18 @@ The user confirmed the Windows loopback connection on 2026-12-21 after the empty
 | Pending | Connection loss | Disconnect while drafting. Check that the draft survives and reconnection does not trigger a send. Inspect the PC before retrying an uncertain request. |
 | Pending | Authentication and shutdown | Stop with Ctrl+C and restart. Verify the saved pairing. Pair a different browser and check that the first loses access. Stop and run `typeport.exe revoke`, then verify that pairing is required on the next start. |
 
+## Linux desktop (X11 and Wayland) manual checks
+
+Mock results, cross-compilation and CI `xvfb-run` tests are separate from physical Linux desktop verification. Record the date, executable version and SHA-256, Linux distribution, desktop environment, display server (X11 or Wayland compositor), target app, phone model, Chrome and Gboard versions. Never record pairing codes or text.
+
+| Result | Area | Steps and expected behavior |
+| --- | --- | --- |
+| Pending | Linux X11 startup & pairing | Run `./typeport serve --lan --qr` in an interactive terminal on an X11 desktop. Confirm mode `linux`, scan QR from phone, verify TLS 1.3 SHA-256 fingerprint, and pair. Verify redirecting stdout (`./typeport serve --pair > /tmp/out`) still prints the 6-digit code only to `/dev/tty` and not to the redirected file. |
+| Pending | Linux X11 editor & multiline | Focus a blank `gedit`, `gnome-text-editor`, `kwrite` or `mousepad` window. Send single-line and multiline Japanese/English/emoji text with Manual and verify insertion without trailing Enter. Test Direct 2.5s auto-send with Gboard. |
+| Pending | Linux X11 terminals, VS Code & browsers | Focus a Linux terminal (`gnome-terminal`, `kitty`, `alacritty`, `konsole`), VS Code, Kate and Firefox/Chrome. Confirm multiline **Send** is disabled while **Copy only** works. Confirm single-line **Send** dispatches `Ctrl+V` (and **Copy only** + manual `Ctrl+Shift+V` works in terminals). |
+| Pending | Linux X11 safety guards | Hold Shift/Ctrl/Alt/Super on the PC while tapping Send and verify `modifiers` rejection. Switch focus while drafting and verify target confirmation is required. Copy something else on the PC during a race and verify clipboard change handling. Verify `Copy only` text stays pasteable while Typeport runs and clears on `Ctrl+C`. |
+| Pending | Wayland Copy-only (KDE / Sway / Hyprland) | Start `./typeport serve --lan` in a Wayland session with `ext-data-control-v1` or `zwlr-data-control-manager-v1` (even when `DISPLAY` is also set for XWayland). Confirm console prints `Wayland session: Copy only mode (paste disabled).`, mobile UI shows `Copy only mode` with Send/Direct disabled, and **Copy only** pastes cleanly into native Wayland apps. |
+| Pending | GNOME Wayland rejection | Start `./typeport serve` in a GNOME Wayland session. Confirm Typeport exits nonzero immediately with the clear data-control error and never silently falls back to XWayland. |
+| Pending | Linux `--update` & `revoke` | On a writable path with spaces, run `./typeport --update` between two stable releases, verify SHA-256, executable bit (`+x`), `--version`, and preserved `~/.config/typeport/linux.device` and LAN PEM. Run `./typeport revoke` and confirm pairing is required on restart. |
+
 Clear the test clipboard contents and remove any dedicated test Serve route. Verify the resulting configuration.

@@ -1,7 +1,6 @@
 use super::*;
 use std::{
     ffi::c_void,
-    process::{Command, Stdio},
     ptr::{null, null_mut},
     time::{Duration, Instant},
 };
@@ -137,29 +136,6 @@ fn get(url: &str, max: usize, end: Instant) -> Result<Vec<u8>> {
     }
     Err(ERR)
 }
-fn version(p: &Path) -> Result<String> {
-    let err = "Cannot verify executable version.";
-    let mut child = Command::new(p)
-        .arg("--version")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| err)?;
-    let start = Instant::now();
-    while child.try_wait().map_err(|_| err)?.is_none() {
-        if start.elapsed() > Duration::from_secs(10) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(err);
-        }
-        std::thread::sleep(Duration::from_millis(20))
-    }
-    let o = child.wait_with_output().map_err(|_| err)?;
-    if !o.status.success() {
-        return Err(err);
-    }
-    Ok(String::from_utf8(o.stdout).map_err(|_| err)?.trim().into())
-}
 pub fn run() -> Result<()> {
     if !stable(crate::VERSION) {
         return Err("Install a stable Typeport release manually before using --update.");
@@ -178,7 +154,7 @@ pub fn run() -> Result<()> {
         &path,
         |u, m| get(u, m, end),
         |p| {
-            let v = version(p)?;
+            let v = probe_version(p)?;
             if INTERRUPTED.load(Ordering::Relaxed) || Instant::now() > end {
                 return Err(ERR);
             }

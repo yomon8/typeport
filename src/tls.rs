@@ -87,7 +87,9 @@ mod windows;
 #[cfg(windows)]
 use windows::Config;
 #[cfg(unix)]
-type Config = rustls::ServerConfig;
+mod unix;
+#[cfg(unix)]
+use unix::Config;
 pub struct Endpoint {
     pub mask: Ipv4Addr,
     pub origin: String,
@@ -97,15 +99,6 @@ pub fn prepare(dir: &Path, ip: Ipv4Addr) -> Fallible<(Arc<Config>, String)> {
     use sha2::{Digest, Sha256};
     let id = identity(dir, ip)?;
     let fingerprint = hex::encode_upper(Sha256::digest(&id.cert));
-    #[cfg(unix)]
-    let cfg = Config::builder_with_provider(Arc::new(rustls_pure::provider()))
-        .with_protocol_versions(&[&rustls::version::TLS13])?
-        .with_no_client_auth()
-        .with_single_cert(
-            vec![id.cert.into()],
-            rustls::pki_types::PrivatePkcs8KeyDer::from(id.key).into(),
-        )?;
-    #[cfg(windows)]
     let cfg = Config::new(id)?;
     Ok((Arc::new(cfg), fingerprint))
 }
@@ -115,14 +108,7 @@ pub async fn connect(socket: tokio::net::TcpStream, state: server::State, ep: Ar
         return server::serve(socket, state, origin).await;
     };
     #[cfg(unix)]
-    if let Ok(Ok(io)) = tokio::time::timeout(
-        Duration::from_secs(5),
-        tokio_rustls::TlsAcceptor::from(cfg).accept(socket),
-    )
-    .await
-    {
-        server::serve(io, state, origin).await
-    }
+    unix::connect(socket, state, origin, cfg).await;
     #[cfg(windows)]
     windows::connect(socket, state, origin, cfg).await;
 }

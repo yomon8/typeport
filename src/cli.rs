@@ -17,14 +17,14 @@ use std::{
 #[command(
     name = "typeport",
     disable_version_flag = true,
-    about = "Send reviewed phone text to Windows"
+    about = "Send reviewed phone text to your PC"
 )]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
     #[arg(long, exclusive = true)]
     version: bool,
-    /// Install the latest stable Windows release and exit (use alone)
+    /// Install the latest stable release and exit (use alone)
     #[arg(long, exclusive = true)]
     update: bool,
 }
@@ -149,11 +149,17 @@ async fn listen(
     origin: Option<String>,
     path: std::path::PathBuf,
 ) -> Result<()> {
+    let backend = platform::Backend::init()?;
+    let paste = backend.paste_supported();
+    let notice = backend.startup_notice();
     let listener = tokio::net::TcpListener::bind(bind)
         .await
         .map_err(|_| "Cannot listen on this address.")?;
     let device = Device::open(path.clone(), args.pair)?;
     println!("typeport {VERSION} | mode: {MODE} | listening: {bind}");
+    if let Some(msg) = notice {
+        println!("{msg}");
+    }
     let mut endpoints = HashMap::new();
     if let Some(origin) = origin {
         println!("Open {origin}/");
@@ -216,7 +222,7 @@ async fn listen(
         }
     }
     #[cfg(feature = "mock")]
-    println!("MOCK ONLY: no Windows input or clipboard writes.");
+    println!("MOCK ONLY: no OS input or clipboard writes.");
     if let Some(c) = &device.code {
         platform::show(c)?
     } else {
@@ -226,11 +232,12 @@ async fn listen(
     let state = State {
         stopping,
         device: Arc::new(Mutex::new(device)),
-        input: input::start(),
+        input: input::start(backend),
         pc: hostname::get()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned(),
+        paste,
     };
     println!("Ctrl+C to stop.");
     let mut tasks = tokio::task::JoinSet::new();
@@ -277,11 +284,11 @@ pub fn run() -> ExitCode {
             println!("{VERSION}");
             return ExitCode::SUCCESS;
         }
-        #[cfg(all(windows, not(feature = "mock")))]
+        #[cfg(all(any(windows, target_os = "linux"), not(feature = "mock")))]
         return finish(crate::update::run());
         #[cfg(feature = "mock")]
         {
-            eprintln!("Use --update alone with a native Windows build.");
+            eprintln!("Use --update alone with a native build.");
             return 2.into();
         }
     }

@@ -16,6 +16,7 @@ pub struct State {
     pub device: Arc<Mutex<Device>>,
     pub input: input::Input,
     pub pc: String,
+    pub paste: bool,
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -125,7 +126,7 @@ async fn dispatch(state: &State, origin: &str, req: Request<Body>) -> crate::Res
         return Err("unauthorized");
     }
     if path == "/api/status" {
-        return Ok(Json(json!({"pc":state.pc,"mode":MODE})).into_response());
+        return Ok(Json(json!({"pc":state.pc,"mode":MODE,"paste":state.paste})).into_response());
     }
     let until = Instant::now() + Duration::from_secs(3);
     let job = if write {
@@ -220,7 +221,8 @@ async fn access() {
         stopping: tokio::sync::watch::channel(()).1,
         device: Arc::new(Mutex::new(d)),
         pc: "pc".into(),
-        input: input::start(),
+        input: input::start(crate::platform::Backend::init().unwrap()),
+        paste: true,
     };
     let origin = "https://example.org";
     let call = |path: &str| {
@@ -306,7 +308,8 @@ async fn shutdown_closes_idle_keep_alive_socket() {
             Device::open(dir.path().join("device"), false).unwrap(),
         )),
         pc: "pc".into(),
-        input: input::start(),
+        input: input::start(crate::platform::Backend::init().unwrap()),
+        paste: true,
     };
     let (mut client, socket) = tokio::io::duplex(16384);
     let task = tokio::spawn(serve(socket, state, "https://example.org".into()));

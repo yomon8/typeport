@@ -4,7 +4,7 @@ mod input;
 mod platform;
 mod server;
 mod tls;
-#[cfg(any(test, all(windows, not(feature = "mock"))))]
+#[cfg(any(test, all(any(windows, target_os = "linux"), not(feature = "mock"))))]
 mod update;
 mod web;
 pub use cli::run;

@@ -11,10 +11,11 @@ import assert from 'node:assert/strict';
 
 const dir = mkdtempSync(join(tmpdir(), 'typeport-'));
 const port = 13851;
-// A disposable digest prevents the native executable from prompting for a
+// Disposable digests prevent native executables from prompting for a
 // pairing code on a headless runner. No device can authenticate in this test.
 mkdirSync(join(dir, 'typeport'));
 writeFileSync(join(dir, 'typeport', 'windows.device'), Buffer.alloc(32));
+writeFileSync(join(dir, 'typeport', 'linux.device'), Buffer.alloc(32));
 const child = spawn(process.argv[2], ['serve', '--lan', '--port', String(port)], {
   env: { ...process.env, XDG_CONFIG_HOME: dir, APPDATA: dir },
 });

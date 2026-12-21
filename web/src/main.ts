@@ -2,7 +2,7 @@ import { delay, DirectMode, directWarning, isTransfer } from './direct';
 import { messages, tooLarge, warning } from './policy';
 
 type Target = { app: string; target_id: string; multiline: boolean };
-type Status = { pc: string; mode: string };
+type Status = { pc: string; mode: string; paste?: boolean };
 type Operation = { path: string; body: { request_id: string; text: string; target_id?: string; direct?: boolean } };
 const acknowledgements = {
   input: ['paste_dispatched', 'mock_paste'],
@@ -17,6 +17,7 @@ const writer = el('writer');
 const feedback = el('feedback');
 let target: Target | undefined;
 let pinned = '';
+let pasteSupported = true;
 let connected = false;
 let sending = false;
 const direct = new DirectMode();
@@ -115,7 +116,9 @@ function render() {
       state = 'success';
     }
   } else if (unknown) {
-    note = 'No active window. Use Copy only.';
+    note = pasteSupported
+      ? 'No active window. Use Copy only.'
+      : 'Paste is unavailable in this session. Use Copy only.';
   } else if (changed) {
     note = 'The active window changed. Confirm the new target.';
   } else if (hint) {
@@ -134,6 +137,7 @@ function requirePairing() {
   pair.hidden = false;
   writer.hidden = true;
   el('mock').hidden = true;
+  pasteSupported = true;
   target = undefined;
 }
 
@@ -145,6 +149,7 @@ async function refresh() {
       const info = await api<Status>('status');
       el('pc').textContent = info.pc;
       el('mock').hidden = info.mode !== 'mock';
+      pasteSupported = info.paste !== false;
     }
     const next = await api<Target>('target');
     if (document.hidden) return;
@@ -152,7 +157,7 @@ async function refresh() {
     if (sending) return;
     if (target && target.target_id !== next.target_id && !retry) message = '';
     target = next;
-    el('app').textContent = target.app || 'Unknown app';
+    el('app').textContent = !pasteSupported ? 'Copy only mode' : (target.app || 'Unknown app');
     status('Connected', 'online');
     pair.hidden = true;
     writer.hidden = false;
