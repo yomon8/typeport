@@ -180,3 +180,271 @@ test('English pairing form validates six digits before contacting the PC', async
   await page.locator('#text').fill('\u65e5\u672c\u8a9e');
   await expect(page.locator('#count')).toHaveText('3 characters');
 });
+
+test('Direct waits for IME confirmation and sends only new text', async ({ page }, info) => {
+  await pair(page);
+  const text = page.locator('#text');
+  const sent: string[] = [];
+  await page.route('**/api/input', async route => {
+    const body = route.request().postDataJSON();
+    expect(body.direct).toBe(true);
+    expect(body.target_id).toBeTruthy();
+    sent.push(body.text);
+    await route.continue();
+  });
+  await text.fill('Manual');
+  await expect(page.locator('#direct')).toBeDisabled();
+  await page.locator('#clear').tap();
+  await page.locator('#direct').tap();
+  await expect(text).toBeFocused();
+  await expect(page.locator('#send')).toHaveText('Send now');
+  const ime = await page.context().newCDPSession(page);
+  await ime.send('Input.imeSetComposition', { text: 'げんざい', selectionStart: 4, selectionEnd: 4 });
+  await expect(page.locator('#direct-info')).toHaveText('Composing…');
+  await page.waitForTimeout(2600);
+  expect(sent).toEqual([]);
+  await ime.send('Input.insertText', { text: '現在の' });
+  await page.waitForTimeout(1300);
+  expect(sent).toEqual([]);
+  await ime.send('Input.insertText', { text: 'コードを' });
+  await expect(page.locator('#progress')).toBeVisible();
+  await expect(page.locator('#count')).toHaveText('7 pending');
+  await fits(page);
+  await page.screenshot({ path: info.outputPath('direct-light.png') });
+  const height = await text.evaluate(el => el.clientHeight);
+  await expect(page.locator('#count')).toHaveText('0 pending');
+  await expect(text).toHaveValue('現在のコードを');
+  expect(await text.evaluate(el => el.clientHeight)).toBe(height);
+  await expect(page.locator('#send')).toBeDisabled();
+  await expect(page.locator('#copy')).toBeDisabled();
+  await expect(text).toBeFocused();
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.setViewportSize({ width: 360, height: 376 });
+  await ime.send('Input.imeSetComposition', { text: 'れびゅー', selectionStart: 4, selectionEnd: 4 });
+  await ime.send('Input.insertText', { text: 'レビューしてください' });
+  await expect(page.locator('#count')).toHaveText('10 pending');
+  await fits(page);
+  await page.screenshot({ path: info.outputPath('direct-dark.png') });
+  await expect(page.locator('#count')).toHaveText('0 pending');
+  await expect(text).toHaveValue('現在のコードをレビューしてください');
+  await expect(text).toBeFocused();
+  expect(sent).toEqual(['現在のコードを', 'レビューしてください']);
+  await page.locator('#clear').tap();
+  await expect(text).toHaveValue('');
+  await expect(page.locator('#direct')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(page.locator('#manual')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Direct cancels on clear, mode switch, paste, drop, newline or copy', async ({ page }) => {
+  await pair(page);
+  const text = page.locator('#text');
+  const direct = page.locator('#direct');
+  const manual = page.locator('#manual');
+  let sends = 0;
+  page.on('request', r => { if (r.url().endsWith('/api/input')) sends++; });
+  await direct.tap();
+  await text.fill('clear');
+  await page.locator('#clear').tap();
+  await text.fill('stop');
+  await manual.tap();
+  await page.locator('#clear').tap();
+  for (const type of ['paste', 'drop']) {
+    await direct.tap();
+    await text.fill('draft');
+    await text.dispatchEvent(type);
+    await text.fill('pasted');
+    await expect(manual).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#clear').tap();
+  }
+  await direct.tap();
+  await text.fill('a\nb');
+  await expect(manual).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#clear').tap();
+  await direct.tap();
+  await text.fill('copy');
+  await page.locator('#copy').tap();
+  await expect(text).toHaveValue('');
+  await expect(manual).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(2600);
+  expect(sends).toBe(0);
+});
+
+test('Direct preserves appended text through a delayed response and ongoing composition', async ({ page }) => {
+  await pair(page);
+  const text = page.locator('#text');
+  const sent: string[] = [];
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/input', async route => {
+    sent.push(route.request().postDataJSON().text);
+    await hold;
+    await route.continue();
+  });
+  await page.locator('#direct').tap();
+  await text.fill('first🙂');
+  await page.locator('#send').tap();
+  await expect.poll(() => sent.length).toBe(1);
+  await text.dispatchEvent('compositionstart');
+  await text.fill('first🙂続き');
+  release();
+  await expect(page.locator('#feedback')).toContainText('No text was pasted');
+  await expect(text).toHaveValue('first🙂続き');
+  await text.dispatchEvent('compositionend');
+  await expect(page.locator('#count')).toHaveText('2 pending');
+  await expect(page.locator('#count')).toHaveText('0 pending');
+  await expect(text).toHaveValue('first🙂続き');
+  expect(sent).toEqual(['first🙂', '続き']);
+});
+
+test('Direct sends or copies only the suffix after the first acknowledgement', async ({ page }) => {
+  await pair(page);
+  const text = page.locator('#text');
+  const writes: string[] = [];
+  page.on('request', request => {
+    if (/\/api\/(input|clipboard)$/.test(request.url())) writes.push(request.postDataJSON().text);
+  });
+  for (const action of ['manual', 'copy', 'paste']) {
+    await page.locator('#direct').tap();
+    await text.fill('先頭🙂');
+    await page.locator('#send').tap();
+    await expect(page.locator('#count')).toHaveText('0 pending');
+    await page.keyboard.insertText(' 続き');
+    await expect(page.locator('#count')).toHaveText('3 pending');
+    if (action === 'paste') {
+      await text.dispatchEvent('paste');
+      await page.keyboard.insertText('追加');
+    } else {
+      await page.locator('#' + action).tap();
+    }
+    await expect(page.locator('#manual')).toHaveAttribute('aria-pressed', 'true');
+    if (action !== 'copy') {
+      await expect(text).toHaveValue(action === 'paste' ? ' 続き追加' : ' 続き');
+      await page.locator('#send').tap();
+    }
+    await expect(text).toHaveValue('');
+  }
+  expect(writes).toEqual(['先頭🙂', ' 続き', '先頭🙂', ' 続き', '先頭🙂', ' 続き追加']);
+});
+
+test('Direct stops if the IME revises already sent text', async ({ page }) => {
+  await pair(page);
+  const text = page.locator('#text');
+  const sent: string[] = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/api/input')) sent.push(request.postDataJSON().text);
+  });
+  await page.locator('#direct').tap();
+  await text.fill('きょうは');
+  await page.locator('#send').tap();
+  await expect(page.locator('#count')).toHaveText('0 pending');
+  await text.fill('今日は晴れ');
+  await expect(page.locator('#manual')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#feedback')).toContainText('Sent text changed');
+  await page.waitForTimeout(2600);
+  await expect(text).toHaveValue('今日は晴れ');
+  expect(sent).toEqual(['きょうは']);
+});
+
+test('Direct keeps corrections to an in-flight send for manual review', async ({ page }) => {
+  await pair(page);
+  const text = page.locator('#text');
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const sent: string[] = [];
+  await page.route('**/api/input', async route => {
+    sent.push(route.request().postDataJSON().text);
+    await hold;
+    await route.continue();
+  });
+  await page.locator('#direct').tap();
+  await text.fill('first');
+  await page.locator('#send').tap();
+  await expect.poll(() => sent.length).toBe(1);
+  await text.fill('corrected');
+  release();
+  await expect(page.locator('#feedback')).toContainText('Draft changed');
+  await expect(page.locator('#manual')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(2600);
+  await expect(text).toHaveValue('corrected');
+  expect(sent).toEqual(['first']);
+});
+
+test('Direct stops if the server detects a window switch before the next poll', async ({ page }) => {
+  await pair(page);
+  await page.route('**/api/input', async route => {
+    const body = route.request().postDataJSON();
+    expect(body.direct).toBe(true);
+    await route.continue({ postData: JSON.stringify({ ...body, target_id: 'stale' }) });
+  });
+  await page.locator('#direct').tap();
+  await page.locator('#text').fill('keep me');
+  await expect(page.locator('#manual')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#accept')).toBeVisible();
+  await expect(page.locator('#text')).toHaveValue('keep me');
+  await expect(page.locator('#send')).toBeDisabled();
+});
+
+test('Direct keeps the draft when the reply does not confirm a paste', async ({ page }) => {
+  await pair(page);
+  await page.route('**/api/input', route => route.fulfill({ json: { action: 'clipboard_written' } }));
+  await page.locator('#direct').tap();
+  await page.locator('#text').fill('keep me');
+  await page.locator('#send').tap();
+  await expect(page.locator('#feedback')).toContainText('No confirmation');
+  await expect(page.locator('#text')).toHaveValue('keep me');
+  await expect(page.locator('#manual')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('Direct stops on a lost reply and only a manual retry reuses the ID', async ({ page }) => {
+  await pair(page);
+  await page.locator('#direct').tap();
+  await page.locator('#text').fill('sent');
+  await page.locator('#send').tap();
+  await expect(page.locator('#count')).toHaveText('0 pending');
+  const ids: string[] = [];
+  await page.route('**/api/input', async route => {
+    expect(route.request().postDataJSON().text).toBe('lost');
+    ids.push(route.request().postDataJSON().request_id);
+    if (ids.length === 1) {
+      await route.fetch();
+      await route.abort();
+    } else await route.continue();
+  });
+  await page.keyboard.insertText('lost');
+  await expect(page.locator('#feedback')).toContainText('No confirmation');
+  await expect(page.locator('#text')).toHaveValue('lost');
+  await expect(page.locator('#manual')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(2600);
+  expect(ids).toHaveLength(1);
+  await page.locator('#send').tap();
+  await expect(page.locator('#text')).toHaveValue('');
+  expect(ids).toEqual([ids[0], ids[0]]);
+});
+
+test('Direct stays off after disconnect, hiding or target changes', async ({ page }) => {
+  await pair(page);
+  const text = page.locator('#text');
+  const manual = page.locator('#manual');
+  let sends = 0;
+  page.on('request', r => { if (r.url().endsWith('/api/input')) sends++; });
+  for (const event of ['offline', 'pagehide']) {
+    await page.locator('#direct').tap();
+    await text.fill('preserve');
+    await page.evaluate(name => window.dispatchEvent(new Event(name)), event);
+    await expect(manual).toHaveAttribute('aria-pressed', 'true');
+    await page.waitForTimeout(1600);
+    await expect(text).toHaveValue('preserve');
+    await page.locator('#clear').tap();
+  }
+  await page.locator('#direct').tap();
+  await page.route('**/api/target', route => route.fulfill({ json: {
+    app: 'WindowsTerminal.exe', target_id: 'changed', multiline: false,
+  } }));
+  await text.fill('changed');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('#accept')).toBeVisible();
+  await expect(manual).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(2600);
+  expect(sends).toBe(0);
+});

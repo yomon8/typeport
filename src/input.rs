@@ -74,6 +74,8 @@ pub struct Request {
     pub text: String,
     #[serde(default)]
     pub target_id: String,
+    #[serde(default)]
+    pub direct: bool,
 }
 pub enum Operation {
     Copy,
@@ -93,6 +95,7 @@ impl Request {
             request_id: id,
             text,
             target_id: t,
+            direct,
         } = self;
         if id.len() != 36
             || !id.bytes().enumerate().all(|(i, c)| match i {
@@ -101,6 +104,7 @@ impl Request {
                 19 => matches!(c, b'8' | b'9' | b'a' | b'b'),
                 _ => c.is_ascii_hexdigit() && !c.is_ascii_uppercase(),
             })
+            || (direct && (!paste || text.contains(['\r', '\n', '\t', '\u{2028}', '\u{2029}'])))
             || paste == t.is_empty()
             || t.len() > 64
             || text.len() > 16384
@@ -252,8 +256,39 @@ mod tests {
             request_id: "0b47265d-f5a1-4ab4-bc11-7ef758fa7284".into(),
             text: s.into(),
             target_id: String::new(),
+            direct: false,
         }
     }
+    #[test]
+    fn direct_is_single_line_paste_only() {
+        let paste = |text: &str, direct| {
+            Request {
+                target_id: "window".into(),
+                direct,
+                ..request(text)
+            }
+            .validate(true)
+        };
+        assert!(paste("日本語🙂", true).is_ok());
+        for separator in ['\r', '\n', '\t', '\u{2028}', '\u{2029}'] {
+            let text = format!("first{separator}second");
+            assert!(paste(&text, true).is_err());
+            assert!(paste(&text, false).is_ok());
+        }
+        assert!(
+            Request {
+                direct: true,
+                ..request("copy")
+            }
+            .validate(false)
+            .is_err()
+        );
+        let legacy: Request = serde_json::from_str(
+            r#"{"request_id":"0b47265d-f5a1-4ab4-bc11-7ef758fa7284","text":"a\nb","target_id":"window"}"#
+        ).unwrap();
+        assert!(legacy.validate(true).is_ok());
+    }
+
     #[test]
     fn policy() {
         for s in ["", " \t\r\n", "\0", "a\x1b", "\u{85}", &"🙂".repeat(4097)] {
@@ -303,6 +338,7 @@ async fn stale_target_and_canceled_work() {
         request_id: "0b47265d-f5a1-4ab4-bc11-7ef758fa7284".into(),
         text: "日本語🙂\nEnglish".into(),
         target_id: "stale".into(),
+        direct: false,
     };
     assert_eq!(
         submit(&input, Some(request.validate(true).unwrap()), until).await,

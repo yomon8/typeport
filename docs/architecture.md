@@ -10,14 +10,14 @@ Schannel provides Windows TLS and WinHTTP handles explicit updates. Linux mock u
 
 ## Request path
 
-The CLI starts one TCP listener. By default it serves loopback HTTP, optionally behind a proxy. With `serve --lan`, one wildcard IPv4 socket accepts connections unless `--host` selects a single private interface. Schannel uses nonblocking Tokio sockets. An extra HTTP read must yield while the client waits for a response. The TCP destination selects the local subnet filter, certificate and exact browser origin. All endpoints share a pairing code, attempt limit, device store and input service. Both paths share the same Host, Origin and pairing checks. Vite only participates during development or build. The browser pairs once, polls the target while visible and submits on an explicit tap. No speech API, push connection or background send queue is involved.
+The CLI starts one TCP listener. By default it serves loopback HTTP, optionally behind a proxy. With `serve --lan`, one wildcard IPv4 socket accepts connections unless `--host` selects a single private interface. Schannel uses nonblocking Tokio sockets. An extra HTTP read must yield while the client waits for a response. The TCP destination selects the local subnet filter, certificate and exact browser origin. All endpoints share a pairing code, attempt limit, device store and input service. Both paths share the same Host, Origin and pairing checks. Vite only participates during development or build. The browser pairs once, polls the target while visible and defaults to manual submission. The user can enable Direct for a specific target with an empty draft. A 2.5-second idle timer sends committed input while visible and connected. A pending request blocks further sends. Acknowledgement advances an in-memory prefix without changing the textarea, caret or focus. Only the suffix is counted and submitted. Returning to Manual removes the acknowledged prefix outside IME composition. A revision to the prefix stops Direct for manual review. No speech API, push connection or background send queue is involved.
 
 | Method and path | Contract |
 | --- | --- |
 | POST /api/pair | JSON `code` string of six decimal digits, including any leading zeros. Sets the device cookie. |
 | GET /api/status | Authenticated PC name and build mode |
 | GET /api/target | Authenticated app name, opaque target_id and multiline capability |
-| POST /api/input | JSON request_id (UUID v4), text and target_id |
+| POST /api/input | JSON request_id (UUID v4), text, target_id and optional boolean direct (default false). Direct accepts a single line without tabs. |
 | POST /api/clipboard | JSON request_id and text, no destination or key events |
 
 All writes require application/json, exact Origin and X-Typeport: 1. Errors use a stable JSON error string. Invalid input is 400, missing authentication 401, rejected origin or pairing 403, target changes or ID conflicts 409, oversized data 413, wrong media type 415, policy rejection 422, capacity 429 and platform failures 503. No automatic retries.

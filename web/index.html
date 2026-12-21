@@ -47,18 +47,26 @@
         <div class="names"><span id="pc"></span><h1 id="app">Checking active app…</h1></div>
         <button class="small" id="accept" hidden>Confirm target</button>
       </div>
+      <div class="modes" role="group" aria-label="Send mode">
+        <button id="manual" aria-pressed="true">Manual</button>
+        <button id="direct" aria-pressed="false" aria-label="Direct" aria-describedby="direct-info">Direct <span id="delay"></span></button>
+      </div>
       <div class="panel editor">
         <div class="toolbar">
           <label for="text">Text</label>
           <button id="clear"><svg viewBox="0 0 24 24"><path d="M4 6h16m-11 0V3h6v3m3 0-1 15H7L6 6m4 4v7m4-7v7"/></svg>Clear</button>
         </div>
         <textarea id="text" autocomplete="off" spellcheck="false" rows="5" aria-describedby="feedback" placeholder="Type here or use the microphone on your keyboard."></textarea>
-        <span id="count"></span>
+        <div class="meter">
+          <span id="direct-info" hidden>Auto-send after 1s</span>
+          <span id="count"></span>
+        </div>
+        <div id="progress" aria-hidden="true" hidden><div id="bar"></div></div>
       </div>
       <div id="feedback" role="status" aria-live="polite"></div>
       <div class="actions">
         <button id="copy"><svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="5" rx="1.5"/><path d="M8 4H5q-1 0-1 2v14q0 2 2 2h12q2 0 2-2V6q0-2-2-2h-2M9 12h6m-6 4h4"/></svg>Copy only</button>
-        <button class="primary" id="send"><svg viewBox="0 0 24 24"><path d="m21 3-7 18-4-8-8-4zM10 13 21 3"/></svg>Send</button>
+        <button class="primary" id="send"><svg viewBox="0 0 24 24"><path d="m21 3-7 18-4-8-8-4zM10 13 21 3"/></svg><span id="send-label">Send</span></button>
       </div>
     </section>
     <noscript>Enable JavaScript to use typeport.</noscript>

@@ -129,3 +129,41 @@ textarea::placeholder { color: var(--dim); font-size: 17px; }
   .pairing { padding: 14px; }
   form { margin-top: 12px; }
 }
+.modes {
+  display: flex;
+  flex: none;
+  padding: 4px;
+  margin-bottom: 12px;
+  background: var(--tint);
+  border-radius: 16px;
+}
+.modes button {
+  min-height: 44px;
+  font-size: 15px;
+  border: none;
+  background: transparent;
+  color: var(--dim);
+}
+.modes [aria-pressed="true"] {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 1px 4px #172f651a;
+}
+#direct span { font-size: 12px; border: 1px solid currentColor; padding: 1px 5px; border-radius: 6px; }
+#direct[aria-pressed="true"], .direct #send { background: var(--ok); color: var(--panel); }
+.direct .editor { border-color: var(--ok); position: relative; }
+.direct .editor:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 16%, transparent); }
+.meter { display: flex; align-items: center; gap: 6px; }
+#count { margin-left: auto; }
+#direct-info { font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ok); }
+.direct .meter { padding-bottom: 10px; }
+#progress { position: absolute; inset: auto 18px 14px; height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; }
+#progress div { height: 100%; background: var(--ok); transform-origin: left; }
+@media (max-height: 560px) {
+  .modes { margin-bottom: 6px; padding: 2px; }
+  .modes button { min-height: 40px; }
+  .editor { min-height: 102px; }
+  textarea { min-height: 42px; }
+  .direct .meter { padding-bottom: 7px; }
+  #progress { inset: auto 14px 6px; }
+}

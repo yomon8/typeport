@@ -225,6 +225,7 @@ fn disposable_clipboard() {
         request_id: "0b47265d-f5a1-4ab4-bc11-7ef758fa7284".into(),
         text: sample.into(),
         target_id: String::new(),
+        direct: false,
     };
     let result = rt
         .block_on(crate::input::submit(
