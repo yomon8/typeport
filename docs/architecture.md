@@ -1,22 +1,16 @@
-# Architecture and MVP plan
+# Architecture
 
-## Reference and scope
+Typeport retains the MIT attribution for [Markport](https://github.com/yomon8/markport). The Rust 2024 package embeds Vite output with include_dir. Clap parses commands. Tokio drives Hyper HTTP/1 connections with Axum bodies and responses. Serde checks request fields. A dedicated input thread owns foreground state and replay records, and skips canceled requests. Windows calls use windows-sys with scoped handle ownership.
 
-Reviewed [Markport at de6239e](https://github.com/yomon8/markport/tree/de6239e853edd8a609b3844fd582ac81e1939fdd) under MIT. Retain its thin Go entry point, version via ldflags, Vite output in internal/web/dist, embed.FS, Make targets, Linux Dev Container, Vitest, Chromium acceptance tests, bilingual guides and tag-driven checksummed releases. Keep its copyright and license. Omit file browsing, discovery, background updates and broad LAN exposure. A write service requires its own trust boundary.
+Schannel provides Windows TLS and WinHTTP handles explicit updates. Linux mock uses rustls-pure for TLS 1.3. RustCrypto generates IP-specific P-256 certificates and reads existing PEM identities. The qrcode crate renders phone URLs locally without image codecs. The URL never contains credentials. Build-time notices are embedded in licenses.txt.
 
-## Implementation sequence
+## Building
 
-1. Bootstrap reproducible tools and embedded assets. Exercise the browser to Go path against an isolated mock.
-2. Gate all writes on the exact origin, one paired device, strict request parsing, a foreground snapshot and policy. Integrate Windows clipboard and fixed paste events.
-3. Polish mobile composition, failure recovery and feedback. Test the API, browser and cross-build. Review native behavior against the manual matrix before release.
-
-## Connection QR codes
-
-The optional `--qr` flag renders each phone-facing HTTPS URL in the terminal using Unicode half blocks. The pure Go encoder `rsc.io/qr` adds no runtime tools or extra modules. It keeps QR encoding local and avoids implementing the format ourselves. Only the scheme, host, port and root path are encoded. The QR code does not change authentication, certificate checks or listener settings.
+`make setup` fetches the locked Rust and npm dependencies and prepares `web/dist` for include_dir. Make regenerates the Vite assets and adds the appropriate license notices before building either executable. Linux uses the mock feature for development and targets `x86_64-pc-windows-gnu` for packaging. Windows builds natively for `x86_64-pc-windows-msvc`. Make passes the requested version and Git revision to build.rs. Without Make these default to `dev` and `local`.
 
 ## Request path
 
-The CLI starts one net/http listener. By default it serves loopback HTTP, optionally behind a proxy. With `--lan`, one wildcard IPv4 socket accepts connections. The TCP destination selects the local subnet filter, certificate and exact browser origin. All endpoints share a pairing code, attempt limit, device store and input service. Both paths share the same Host, Origin and pairing checks. Vite only participates during development or build. The browser pairs once, polls the target while visible and submits on an explicit tap. No speech API, push connection or background send queue is involved.
+The CLI starts one TCP listener. By default it serves loopback HTTP, optionally behind a proxy. With `serve --lan`, one wildcard IPv4 socket accepts connections unless `--host` selects a single private interface. Schannel uses nonblocking Tokio sockets. An extra HTTP read must yield while the client waits for a response. The TCP destination selects the local subnet filter, certificate and exact browser origin. All endpoints share a pairing code, attempt limit, device store and input service. Both paths share the same Host, Origin and pairing checks. Vite only participates during development or build. The browser pairs once, polls the target while visible and submits on an explicit tap. No speech API, push connection or background send queue is involved.
 
 | Method and path | Contract |
 | --- | --- |
@@ -34,6 +28,6 @@ The native adapter is built only on Windows amd64. A separate mock build returns
 
 ## Release and update path
 
-[Release](../.github/workflows/release.yml) validates the tag and calls the same Linux and Windows verification jobs as pull requests. Linux cross-compiles the tagged executable with the embedded web UI. Windows checks the packaged executable's version and help. Only the final publish job gets write access. The two assets are `typeport_<tag>_windows_amd64.exe` and `checksums_<tag>.txt`. Tags with a prerelease suffix are published as prereleases.
+[Release](../.github/workflows/release.yml) validates the tag and calls the same Linux and Windows verification jobs as pull requests. Linux cross-compiles the tagged executable with the embedded web UI. Windows checks the packaged executable's version and help, then exercises HTTPS on loopback with an isolated configuration. The smoke test checks the fingerprint, browser-style keep-alive requests, authentication, embedded notices and TLS 1.2 rejection. Only the final publish job gets write access. The two assets are `typeport_<tag>_windows_amd64.exe` and `checksums_<tag>.txt`. Tags with a prerelease suffix are published as prereleases.
 
-The CLI dispatches `--update` before opening a listener or reading the device store. The native Windows amd64 build uses internal/update to compare stable versions, stage the verified exe beside the original and replace it. The transaction and lock handling are adapted from Markport. Tests use a local fixture and separate helper executables. There is no configurable source or HTTP update endpoint.
+The CLI dispatches `--update` before opening a listener or reading the device store. The native Windows amd64 build uses src/update to compare stable versions, stage the verified exe beside the original and replace it. The transaction and lock handling are adapted from Markport. Update tests use local release fixtures and simulated version probes. There is no configurable source or HTTP update endpoint.

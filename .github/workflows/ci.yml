@@ -16,10 +16,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '~1.27.5'
-          check-latest: true
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64
+      - run: rustup show active-toolchain
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -36,8 +35,9 @@ jobs:
         run: |
           test "$(dist/typeport.exe --version)" = ci
           dist/typeport.exe --help
+          node scripts/test-lan.mjs ./dist/typeport.exe
       - if: runner.os == 'Linux'
         run: |
-          go test -race ./cmd/... ./internal/...
+          bash scripts/check-exe.sh dist/typeport.exe "$GITHUB_SHA"
           (cd web && npx playwright install --with-deps chromium --only-shell)
           make test-e2e VERSION=ci

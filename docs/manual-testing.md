@@ -1,6 +1,6 @@
 # Windows 11 and Galaxy manual checks
 
-The previous build was confirmed to work between Windows and Android. The checklist below covers the current build. Record each result separately, including the date, executable version and SHA-256, Windows build, target app, phone model, Chrome and Gboard versions. Never record the pairing code or text. Mock results, cross-compilation and CI clipboard checks are separate from physical device testing.
+The user confirmed the Windows loopback connection on 2026-12-21 after the empty-response fix in `v0.1.0-rust.2`. This covers page access only. Repeat the checklist for each candidate build. Record each result separately, including the date, executable version and SHA-256, Windows build, target app, phone model, Chrome and Gboard versions. Never record the pairing code or text. Mock results, cross-compilation and CI clipboard checks are separate from physical device testing.
 
 ## Setup
 
@@ -13,9 +13,10 @@ The previous build was confirmed to work between Windows and Android. The checkl
 | Result | Area | Steps and expected behavior |
 | --- | --- | --- |
 | Pending | Stable update | When two stable releases are available, stop Typeport and run the older release from a writable folder with spaces. Run `--update` alone, compare the resulting file hash and `--version` with the latest release, then repeat and confirm no replacement. Restart with the same LAN URL and confirm the original pairing and fingerprint. |
-| Pending | Update failures | Try `--lan --update`, an offline update and a non-writable folder. Verify nonzero exits, no listener and unchanged executable and pairing. Check recovery instructions if an old exe remains locked. |
-| Pending | Home Wi-Fi | Connect the PC and phone to the same subnet. Start with `--lan` without Tailscale Serve. Confirm `0.0.0.0` with `Get-NetTCPConnection -LocalPort 3847 -State Listen`. Choose the LAN URL on the phone's subnet. Compare the certificate SHA-256 fingerprint in Chrome with the PC display. Stop if you cannot verify it. Test pairing, sending and restarting with the same URL. |
-| Pending | QR codes | Start with `--lan --qr` and then test `--origin` with `--qr` separately. Scan with the Galaxy camera in both light and dark Windows Terminal themes. Confirm that each decoded URL matches the printed HTTPS address, includes no credentials and still requires normal pairing on a new device. |
+| Pending | Update failures | Try `serve --lan --update`, an offline update and a non-writable folder. Verify nonzero exits, no listener and unchanged executable and pairing. Check recovery instructions if an old exe remains locked. |
+| Pending | Windows HTTPS loopback | Run `serve --lan --qr`. Open `https://127.0.0.1:3847/` in Chrome on the PC, verify the local fingerprint and reload. Confirm that the page and its JS and CSS load without an empty response. |
+| Pending | Home Wi-Fi | Connect the PC and phone to the same subnet. Start with `serve --lan` without Tailscale Serve. Confirm `0.0.0.0` with `Get-NetTCPConnection -LocalPort 3847 -State Listen`. Choose the LAN URL on the phone's subnet. Compare the certificate SHA-256 fingerprint in Chrome with the PC display. Stop if you cannot verify it. Test pairing, sending and restarting with the same URL. |
+| Pending | QR codes | Start with `serve --lan --qr` and then test `serve --origin` with `--qr` separately. Scan with the Galaxy camera in both light and dark Windows Terminal themes. Confirm that each decoded URL matches the printed HTTPS address, includes no credentials and still requires normal pairing on a new device. |
 | Pending | LAN boundary | Verify that a device on another subnet cannot connect and that the default startup prevents LAN access. |
 | Pending | English UI and pairing | Set the phone language to Japanese. Check that all typeport messages on the PC and phone are in English. Enter an incomplete code and check the English error. Pair using all six digits, including any leading zeros. |
 | Pending | Notepad | Send a single line containing Japanese text, English and emoji. Verify one insertion at the caret without a trailing Enter or any manual paste action. |
@@ -30,6 +31,6 @@ The previous build was confirmed to work between Windows and Android. The checkl
 | Pending | History and sync | If Windows history is enabled, check Win+V for unintended retention. Record third-party clipboard manager behavior separately. |
 | Pending | Galaxy and Gboard | Dictate in portrait mode, edit the result and finish composition. Verify that composition and the return key never send text. Check button visibility with the keyboard open, focus after sending, repeated taps and both color schemes. |
 | Pending | Connection loss | Disconnect while drafting. Check that the draft survives and reconnection does not trigger a send. Inspect the PC before retrying an uncertain request. |
-| Pending | Authentication and shutdown | Stop with Ctrl+C and restart. Verify the saved pairing. Pair a different browser and check that the first loses access. Stop and run `--revoke`, then verify that pairing is required on the next start. |
+| Pending | Authentication and shutdown | Stop with Ctrl+C and restart. Verify the saved pairing. Pair a different browser and check that the first loses access. Stop and run `typeport.exe revoke`, then verify that pairing is required on the next start. |
 
 Clear the test clipboard contents and remove any dedicated test Serve route. Verify the resulting configuration.

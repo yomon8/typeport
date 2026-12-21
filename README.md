@@ -4,7 +4,7 @@
 
 Dictate on your phone, edit the result, then tap once to paste into the foreground Windows app. The mobile UI uses an ordinary textarea, so Gboard or your usual keyboard handles speech. Typeport only receives the text you submit.
 
-One portable executable for **Windows 11 amd64**. No installer, administrator privileges, Go, Node.js, external CDN or cloud account required for local use. Connect directly over home Wi-Fi or through Tailscale Serve.
+One portable executable for **Windows 11 amd64**. No installer, administrator privileges, Rust, Node.js, external CDN or cloud account required for local use. Connect directly over home Wi-Fi or through Tailscale Serve.
 
 ## Quick start
 
@@ -15,10 +15,10 @@ Download the Windows executable and its checksums from [Releases](https://github
 Connect the phone and PC to the same trusted home IPv4 subnet. A wired PC works too. Start from a normal PowerShell window.
 
 ```powershell
-.\typeport.exe --lan
+.\typeport.exe serve --lan
 ```
 
-1. Both `--lan` and `--host 0.0.0.0` listen on all IPv4 interfaces. Choose a printed LAN URL on the phone’s subnet. The wildcard address is only for listening.
+1. `serve --lan` listens on all IPv4 interfaces. Choose a printed LAN URL on the phone’s subnet. The wildcard address is only for listening. To check the page on the PC, open the HTTPS URL labeled **This PC only**. Its fingerprint is specific to 127.0.0.1. Pair on the phone using its LAN URL.
 2. Open the printed HTTPS URL (e.g. `https://192.168.1.20:3847/`) in Chrome on the phone. The self-signed certificate may trigger a warning. Compare the browser's certificate SHA-256 fingerprint with the one on the PC. If you cannot verify it or it differs, keep the code and text private and use Tailscale Serve below.
 3. Enter the six-digit PC code and tap **Connect**. The same URL retains pairing across restarts. Add `--pair` if you have already registered another URL or the PC IP changed. Successful pairing revokes the previous registration.
 
@@ -29,7 +29,7 @@ Check guest Wi-Fi and client isolation if the phone cannot connect. If [Windows 
 Add `--qr` to display a QR code for each LAN URL in the terminal.
 
 ```powershell
-.\typeport.exe --lan --qr
+.\typeport.exe serve --lan --qr
 ```
 
 Scan the code for the address on your phone’s subnet. Each QR code contains only the HTTPS URL. Verify the certificate fingerprint and enter the separate six-digit pairing code as usual. If the blocks wrap or look distorted, widen the terminal and restart, or open the printed URL manually. Localhost-only mode has no phone QR code.
@@ -46,7 +46,7 @@ Scan the code for the address on your phone’s subnet. Each QR code contains on
 2. Follow any HTTPS setup prompt. Substitute the exact HTTPS origin printed by [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve) below. Keep the root dedicated to Typeport. Do not enable Funnel.
 
    ```powershell
-   .\typeport.exe --origin https://my-pc.example.ts.net --qr
+   .\typeport.exe serve --origin https://my-pc.example.ts.net --qr
    ```
 
 3. Scan the QR code or open the URL in Android Chrome. Enter the PC's six-digit code and tap **Connect**. The code works once, within five minutes and five guesses. The browser keeps a device cookie for up to a year. Use the same origin on subsequent starts.
@@ -59,18 +59,20 @@ Ctrl+C stops Typeport. Background Serve persists independently. When finished, r
 
 ## CLI and device access
 
+The Rust release moves server options under `serve`. Use `typeport.exe revoke` to forget a device. Remove the old mode flag. A wildcard host requires explicit LAN mode. Existing device digests and valid LAN PEM files are reused. Windows 11 uses Schannel for TLS 1.3 and a temporary user CNG key container per address. A forced exit can leave a container behind. Stop with Ctrl+C.
+
 ```powershell
 .\typeport.exe
-.\typeport.exe --host 127.0.0.1 --port 3847
-.\typeport.exe --origin https://my-pc.example.ts.net --pair
-.\typeport.exe --revoke
+.\typeport.exe serve --host 127.0.0.1 --port 3847
+.\typeport.exe serve --origin https://my-pc.example.ts.net --pair
+.\typeport.exe revoke
 .\typeport.exe --help
 .\typeport.exe --version
 ```
 
-- With no arguments, only the PC can open http://127.0.0.1:3847/. Use `--lan` on each home LAN start or `--origin` for a loopback proxy preserving Host. These options are mutually exclusive. To restrict LAN access to one private IP, use e.g. `.\typeport.exe --lan --host 192.168.1.20`.
-- Stop before changing access. Restart with `--pair` to replace a device, switch origins, recover from an expired code or clear a lockout. The previous device works until successful replacement. Use `--revoke` first for a lost phone. That command removes the digest at `%APPDATA%\typeport\windows.device` and exits. Next start offers pairing.
-- The Windows build only supports `--mode windows` (default). Mock is a separate development binary. A 403 on the page usually indicates a Host or origin mismatch.
+- With no arguments, only the PC can open http://127.0.0.1:3847/. Use `serve --lan` on each home LAN start or `serve --origin` for a loopback proxy preserving Host. These options are mutually exclusive. To restrict LAN access to one private IP, use e.g. `.\typeport.exe serve --lan --host 192.168.1.20`.
+- Stop before changing access. Add `--pair` to your usual command (e.g. `.\typeport.exe serve --lan --pair`) to replace a device, switch origins, recover from an expired code or clear a lockout. The previous device works until successful replacement. Run `.\typeport.exe revoke` first for a lost phone. That command removes the digest at `%APPDATA%\typeport\windows.device` and exits. Next start offers pairing.
+- The build selects its mode. Mock is a separate development binary. A 403 on the page usually indicates a Host or origin mismatch.
 
 ## Updating
 
@@ -95,24 +97,26 @@ Text is limited to 16 KiB UTF-8. Only Notepad and Notepad++ allow automatic mult
 
 ## Development
 
-Use the Linux Dev Container or Go 1.27.5, Node.js 24, npm and Make. The container forwards 3847 and 5173.
+The Linux Dev Container runs `make setup` and forwards ports 3847 and 5173. On Debian or Ubuntu, install rustup, Node.js 24 with npm, Git, Make, `build-essential`, `binutils` and `gcc-mingw-w64-x86-64`. Run commands from the repository root. Rustup reads [rust-toolchain.toml](rust-toolchain.toml) to install the pinned compiler, rustfmt, Clippy and the Windows GNU target.
+
+For native Windows x64 builds, use Git Bash with GNU Make, Node.js 24, npm, rustup (MSVC host), MSVC Build Tools and the Windows SDK. Linux builds the release exe with MinGW-w64. Both targets use Schannel on Windows.
 
 ```sh
-make setup
+make setup                     # fetch dependencies and generate web/dist
 make dev                       # mock API + Vite at http://127.0.0.1:5173
 make build                     # Linux mock or Windows native
-make build-windows             # dist/typeport.exe from Linux
+make build-windows             # dist/typeport.exe
 make test
 make lint
 (cd web && npx playwright install --with-deps chromium --only-shell)
 make test-e2e
-make dist VERSION=v0.1.0       # versioned exe + SHA-256
+make dist VERSION=v0.1.0-local.1  # local example, never publishes
 ```
 
-Stop the dev servers with Ctrl+C before rebuilding. To exercise embedded assets on Linux, use `dist/typeport-mock --mode mock --pair`. Mock discards text. PR checks run on Linux and Windows. Version tags such as `v0.1.0` run verification before publishing only Windows amd64 and its checksums.
+Stop the dev servers with Ctrl+C before rebuilding. Make builds the embedded UI and collects notices for each executable. Linux development uses the `mock` Cargo feature (e.g. `cargo test --features mock` after setup). Use a distinct local version for each package because `make dist` replaces same-named files in `dist/`. To exercise embedded assets on Linux, use `dist/typeport-mock serve --pair`. Mock discards text. PR checks run on Linux and Windows. Version tags such as `v0.1.0` run verification before publishing only Windows amd64 and its checksums.
 
-For maintainers, the [Typeport release skill](.agents/skills/typeport-release-head/SKILL.md) selects a version for committed main, checks the build and verifies publication. The workflow runs the packaged exe on Windows before publishing. Tags such as `v0.2.0-rc.1` produce prereleases outside the stable update channel.
+For maintainers, the [Typeport release skill](.agents/skills/typeport-release-head/SKILL.md) selects a version for committed main, checks the build and verifies publication. Before publishing, the workflow checks the packaged exe on Windows, including its version, help and TLS 1.3 responses. Tags such as `v0.2.0-rc.1` produce prereleases outside the stable update channel.
 
 ## License
 
-[MIT](LICENSE). The development structure follows [Markport](https://github.com/yomon8/markport). [Third-party notices](web/public/licenses.txt) are bundled at /licenses.txt.
+[MIT](LICENSE). The development structure follows [Markport](https://github.com/yomon8/markport). The embedded `/licenses.txt` combines [project and Vite notices](web/public/licenses.txt) with the selected Rust dependencies’ licenses.

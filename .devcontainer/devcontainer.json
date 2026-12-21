@@ -1,6 +1,6 @@
 {
   "name": "typeport",
-  "image": "mcr.microsoft.com/devcontainers/go:1.27-bookworm",
+  "build": { "dockerfile": "Dockerfile" },
   "features": {
     "ghcr.io/devcontainers/features/node:2": { "version": "24" },
     "ghcr.io/devcontainers/features/git:1": {},
@@ -8,7 +8,15 @@
   },
   "forwardPorts": [3847, 5173],
   "postCreateCommand": "make setup",
-  "customizations": { "vscode": { "extensions": [
-    "golang.go", "dbaeumer.vscode-eslint", "github.vscode-github-actions", "DavidAnson.vscode-markdownlint"
-  ] } }
+  "customizations": {
+    "vscode": {
+      "settings": { "rust-analyzer.cargo.features": ["mock"] },
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "dbaeumer.vscode-eslint",
+        "github.vscode-github-actions",
+        "DavidAnson.vscode-markdownlint"
+      ]
+    }
+  }
 }

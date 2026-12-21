@@ -13,8 +13,9 @@ let code: string;
 
 test.beforeEach(async ({ page }) => {
   config = mkdtempSync(join(tmpdir(), 'typeport-'));
-  child = spawn('../dist/typeport-mock', ['--port', '13849', '--mode', 'mock'], {
-    env: { ...process.env, XDG_CONFIG_HOME: config },
+  const binary = process.platform === 'win32' ? '../dist/typeport-mock.exe' : '../dist/typeport-mock';
+  child = spawn(binary, ['serve', '--port', '13849'], {
+    env: { ...process.env, XDG_CONFIG_HOME: config, APPDATA: config },
   });
   for await (const line of createInterface({ input: child.stdout! })) {
     const found = line.match(/Pairing code: (\d{6})\b/);
@@ -29,7 +30,9 @@ test.afterEach(async () => {
   if (child.exitCode === null) {
     const stopped = once(child, 'exit');
     child.kill('SIGINT');
-    expect((await stopped)[0]).toBe(0);
+    const [status] = await stopped;
+    // Node terminates Windows children directly when sending SIGINT.
+    if (process.platform !== 'win32') expect(status).toBe(0);
   }
   rmSync(config, { recursive: true, force: true });
   code = '';

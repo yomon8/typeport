@@ -1,0 +1,275 @@
+use crate::{auth::Device, input, platform::MODE, web};
+use axum::{
+    Json,
+    body::{Body, to_bytes},
+    http::{Request, StatusCode},
+    response::{IntoResponse, Response},
+};
+use serde_json::json;
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+#[derive(Clone)]
+pub struct State {
+    pub device: Arc<Mutex<Device>>,
+    pub input: input::Input,
+    pub pc: String,
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pair {
+    code: String,
+}
+fn error(code: &str) -> Response {
+    let status = match code {
+        "origin" | "pair_failed" => 403,
+        "method" => 405,
+        "not_found" => 404,
+        "content_type" => 415,
+        "unauthorized" => 401,
+        "too_large" => 413,
+        "invalid_json" | "invalid_input" => 400,
+        "target_changed" | "id_conflict" => 409,
+        "multiline" => 422,
+        "busy" => 429,
+        "storage" => 500,
+        _ => 503,
+    };
+    (
+        StatusCode::from_u16(status).unwrap(),
+        Json(json!({"error":code})),
+    )
+        .into_response()
+}
+// Serde also accepts positional arrays for structs. The HTTP contract requires objects.
+fn decode<T: serde::de::DeserializeOwned>(body: &[u8]) -> crate::Result<T> {
+    if body.iter().find(|c| !c.is_ascii_whitespace()) != Some(&b'{') {
+        return Err("invalid_json");
+    }
+    serde_json::from_slice(body).map_err(|_| "invalid_json")
+}
+
+async fn dispatch(state: &State, origin: &str, req: Request<Body>) -> crate::Result<Response> {
+    let (r, body) = req.into_parts();
+    let h = &r.headers;
+    let one = |name: &str| {
+        let mut v = h.get_all(name).iter();
+        let a = v.next()?.to_str().ok()?;
+        v.next().is_none().then_some(a)
+    };
+    if one("host") != origin.split_once("://").map(|v| v.1)
+        || h.contains_key("origin") && one("origin") != Some(origin)
+    {
+        return Err("origin");
+    }
+    let path = r.uri.path();
+    let write = match path {
+        "/api/pair" | "/api/input" | "/api/clipboard" => true,
+        "/api/target" | "/api/status" => false,
+        _ => {
+            if !path.starts_with("/api/") && matches!(r.method.as_str(), "GET" | "HEAD") {
+                return web::asset(path).ok_or("not_found");
+            }
+            return Err("not_found");
+        }
+    };
+    if r.method != if write { "POST" } else { "GET" } {
+        return Err("method");
+    }
+    if write {
+        if one("origin") != Some(origin) || one("x-typeport") != Some("1") {
+            return Err("origin");
+        }
+        if !one("content-type")
+            .and_then(|v| v.parse::<mime::Mime>().ok())
+            .is_some_and(|v| v.essence_str() == "application/json")
+        {
+            return Err("content_type");
+        }
+    }
+    let secure = origin.starts_with("https:");
+    let name = format!("{}typeport_{MODE}", if secure { "__Host-" } else { "" });
+    let read = async {
+        tokio::time::timeout(Duration::from_secs(5), to_bytes(body, 128 * 1024))
+            .await
+            .map_err(|_| "timeout")?
+            .map_err(|_| "too_large")
+    };
+    let device = || state.device.lock().map_err(|_| "storage");
+    if path == "/api/pair" {
+        let p: Pair = decode(&read.await?)?;
+        let t = device()?.pair(origin, &p.code)?;
+        return Ok((
+            [(
+                "set-cookie",
+                format!(
+                    "{name}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000{}",
+                    if secure { "; Secure" } else { "" }
+                ),
+            )],
+            Json(json!({"action":"paired"})),
+        )
+            .into_response());
+    }
+    let token = one("cookie")
+        .and_then(|c| {
+            c.split(';')
+                .filter_map(|v| v.trim().split_once('='))
+                .find(|(k, _)| *k == name)
+        })
+        .ok_or("unauthorized")?
+        .1;
+    if !device()?.check(origin, token) {
+        return Err("unauthorized");
+    }
+    if path == "/api/status" {
+        return Ok(Json(json!({"pc":state.pc,"mode":MODE})).into_response());
+    }
+    let until = Instant::now() + Duration::from_secs(3);
+    let job = if write {
+        let req: input::Request = decode(&read.await?)?;
+        if !device()?.check(origin, token) {
+            return Err("unauthorized");
+        }
+        Some(
+            req.validate(path == "/api/input")
+                .map_err(|_| "invalid_input")?,
+        )
+    } else {
+        None
+    };
+    match input::submit(&state.input, job, until).await {
+        Ok(value) => Ok(Json(value).into_response()),
+        Err(e) => Ok(error(&e.to_string())),
+    }
+}
+pub async fn serve<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static>(
+    io: S,
+    state: State,
+    origin: String,
+) {
+    let service = hyper::service::service_fn(move |r: Request<hyper::body::Incoming>| {
+        let state = state.clone();
+        let origin = origin.clone();
+        async move {
+            let mut resp = dispatch(&state, &origin, r.map(Body::new))
+                .await
+                .unwrap_or_else(error);
+            for (k, v) in [
+                ("cache-control", "no-store"),
+                ("x-content-type-options", "nosniff"),
+                ("referrer-policy", "no-referrer"),
+                ("cross-origin-resource-policy", "same-origin"),
+                (
+                    "content-security-policy",
+                    "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'none'",
+                ),
+            ] {
+                resp.headers_mut().insert(k, v.parse().unwrap());
+            }
+            Ok::<_, std::convert::Infallible>(resp)
+        }
+    });
+    let mut b = hyper::server::conn::http1::Builder::new();
+    b.keep_alive(false)
+        .max_buf_size(16384)
+        .timer(hyper_util::rt::TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(3));
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        b.serve_connection(hyper_util::rt::TokioIo::new(io), service),
+    )
+    .await;
+    // Never print the underlying error, which may contain request data.
+    match result {
+        Err(_) => eprintln!("HTTP connection timed out."),
+        Ok(Err(e)) if e.is_timeout() => eprintln!("HTTP header timed out."),
+        Ok(Err(e)) if !e.is_incomplete_message() && !e.is_parse() => {
+            eprintln!("HTTP connection failed.");
+        }
+        _ => {}
+    }
+}
+#[cfg(all(test, feature = "mock"))]
+#[tokio::test]
+async fn access() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = Device::open(dir.path().join("d"), false).unwrap();
+    let code = d.code.clone().unwrap();
+    let state = State {
+        device: Arc::new(Mutex::new(d)),
+        pc: "pc".into(),
+        input: input::start(),
+    };
+    let origin = "https://example.org";
+    let call = |path: &str| {
+        Request::builder()
+            .method("POST")
+            .uri(path)
+            .header("host", "example.org")
+            .header("origin", origin)
+            .header("x-typeport", "1")
+            .header("content-type", "application/json")
+    };
+    assert!(decode::<Pair>(br#"["123456"]"#).is_err());
+    let pair = || Body::from(json!({"code":code}).to_string());
+    assert_eq!(
+        dispatch(
+            &state,
+            origin,
+            call("/api/pair")
+                .header("origin", origin)
+                .body(pair())
+                .unwrap()
+        )
+        .await
+        .unwrap_err(),
+        "origin"
+    );
+    assert_eq!(
+        dispatch(
+            &state,
+            origin,
+            call("/api/input").body(Body::empty()).unwrap()
+        )
+        .await
+        .unwrap_err(),
+        "unauthorized"
+    );
+    let r = dispatch(&state, origin, call("/api/pair").body(pair()).unwrap())
+        .await
+        .unwrap();
+    let c = r.headers()["set-cookie"].to_str().unwrap();
+    assert!(
+        c.starts_with("__Host-typeport_mock=")
+            && c.contains("HttpOnly")
+            && c.contains("SameSite=Strict")
+            && c.contains("Secure")
+    );
+    let write = |data: Body| {
+        call("/api/clipboard")
+            .header("cookie", c.split(';').next().unwrap())
+            .body(data)
+            .unwrap()
+    };
+    for body in [
+        r#"{"text":"a","text":"b","request_id":"x"}"#,
+        r#"{"text":"\ud800","request_id":"x"}"#,
+        r#"{"text":"a","key":"enter","request_id":"x"}"#,
+        "{}{}",
+    ] {
+        assert_eq!(
+            dispatch(&state, origin, write(body.into()))
+                .await
+                .unwrap_err(),
+            "invalid_json"
+        )
+    }
+    assert_eq!(
+        dispatch(&state, origin, write(vec![0; 131073].into()))
+            .await
+            .unwrap_err(),
+        "too_large"
+    );
+}

@@ -1,8 +1,8 @@
-/internal/web/dist/
+/web/dist/
 /dist/
 /web/node_modules/
 /web/coverage/
 /web/test-results/
 /web/playwright-report/
-*.test
 .tasks/
+/target/
